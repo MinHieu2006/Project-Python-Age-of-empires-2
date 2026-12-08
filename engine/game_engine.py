@@ -14,6 +14,7 @@ class ProjectileShot:
     target: object
     origin: tuple
     impact: tuple
+    hit: bool
     damage: int
     time: float
 
@@ -95,7 +96,7 @@ class GameEngine:
         # Melee units cannot cross the cliff ring to hit buildings.
         if getattr(target, "is_building", False):
             return False
-        return unit.is_in_contact(target)
+        return unit.is_in_contact(target, tolerance=0.1)
 
     def resolve_pending_attack(self, unit):
         # Trebuchets resolve their own shots via Trebuchet.update().
@@ -121,18 +122,19 @@ class GameEngine:
                     target=target,
                     origin=(unit.x, unit.y),
                     impact=(target.x, target.y),
+                    hit=True,
                     damage=damage_dealt,
                     time=self.current_time,
                 )
             )
         elif isinstance(unit, Elite_Cataphract):
             # Cataphract must touch its primary target; trample hits all enemies within 0.75 of centre (0.25 + 0.5).
-            if unit.is_in_contact(target):
+            if unit.is_in_contact(target, tolerance=0.1):
                 for enemy in self.get_enemies(unit):
                     if enemy is target or unit.distance(enemy) <= 0.75:
                         damage_dealt += enemy.receive_attack(melee_damage=unit.Melee_attack)
         elif isinstance(unit, Legionary):
-            if unit.is_in_contact(target):
+            if unit.is_in_contact(target, tolerance=0.1):
                 damage_dealt = target.receive_attack(melee_damage=unit.Melee_attack)
 
         if damage_dealt > 0:
@@ -208,6 +210,7 @@ class GameEngine:
                     target=target,
                     origin=(self.castle.x, self.castle.y),
                     impact=(target.x, target.y),
+                    hit=True,
                     damage=damage,
                     time=self.current_time,
                 )
@@ -266,6 +269,7 @@ class GameEngine:
 
         # Fraction of the proposed movement allowed before the first collision.
         fraction = self.castle_cliff_collision_fraction(unit, start_x, start_y, dx, dy)
+        obstacle = self.castle if fraction < 1.0 else None
         if fraction > 0.0:
             for other in units:
                 # Ignore the moving unit itself and dead units.
@@ -290,6 +294,7 @@ class GameEngine:
                 # Stop movement towards a unit that is already touching or overlapping.
                 if clearance <= 0:
                     fraction = 0
+                    obstacle = other
                     break
 
                 # Solve where the movement line first meets the combined collision circle.
@@ -305,11 +310,52 @@ class GameEngine:
                     # Leave a tiny gap to avoid overlap caused by floating-point rounding.
                     small_gap = 1e-9 / math.sqrt(length)
                     fraction = max(0.0, contact - small_gap)
+                    obstacle = other
         # Shorten the movement and retain the destination so the unit can retry.
         if fraction < 1.0:
             unit.x = start_x + dx * fraction
             unit.y = start_y + dy * fraction
             unit.destination = destination
+            return obstacle
+        return None
+
+    def slide_along(self, unit, obstacle, wanted_x, wanted_y, destination, units):
+        # Remaining movement vector that was blocked by the obstacle.
+        rest_x = wanted_x - unit.x
+        rest_y = wanted_y - unit.y
+        rest_length = math.hypot(rest_x, rest_y)
+        if rest_length < 1e-9:
+            return
+
+        # Normal direction from obstacle centre to unit centre.
+        normal_x = unit.x - obstacle.x
+        normal_y = unit.y - obstacle.y
+        normal_length = math.hypot(normal_x, normal_y)
+        if normal_length < 1e-9:
+            return
+        normal_x /= normal_length
+        normal_y /= normal_length
+
+        # Project remaining movement onto the tangent plane.
+        towards = rest_x * normal_x + rest_y * normal_y
+        slide_x = rest_x - towards * normal_x
+        slide_y = rest_y - towards * normal_y
+
+        # If moving nearly straight into the obstacle, pick a perpendicular tangent.
+        if math.hypot(slide_x, slide_y) < 0.3 * rest_length:
+            slide_x = -normal_y * rest_length * 0.5
+            slide_y = normal_x * rest_length * 0.5
+
+        # Try sliding to one side, falling back to the opposite side if blocked.
+        start_x, start_y = unit.x, unit.y
+        for side in (1, -1):
+            unit.x = start_x + side * slide_x
+            unit.y = start_y + side * slide_y
+            self.stop_at_collision(unit, start_x, start_y, destination, units)
+            if math.hypot(unit.x - start_x, unit.y - start_y) > 0.2 * rest_length:
+                return
+            unit.x, unit.y = start_x, start_y
+
     def clamp_destination(self, unit):
         radius = unit.unit_collision_radius
         target_x, target_y = unit.destination
@@ -323,7 +369,7 @@ class GameEngine:
             min(target_y, self.map_height - radius),
         )
         return target_x, target_y
-    
+
     def move_units(self, unit, tick_start, units):
         movement_start = max(tick_start, unit.is_attacking_until)
 
@@ -335,10 +381,14 @@ class GameEngine:
             return
         destination = self.clamp_destination(unit)
         unit.destination = destination
-        start_x , start_y = unit.x, unit.y
+        start_x, start_y = unit.x, unit.y
         target_x, target_y = destination
         unit.move_towards(target_x, target_y, movement_time, self.current_time)
-        self.stop_at_collision(unit, start_x, start_y, destination, units)
+
+        wanted_x, wanted_y = unit.x, unit.y
+        obstacle = self.stop_at_collision(unit, start_x, start_y, destination, units)
+        if obstacle is not None:
+            self.slide_along(unit, obstacle, wanted_x, wanted_y, destination, units)
 
     def step(self, delta_time: float):
         # Advance the game state by delta_time seconds
@@ -364,7 +414,7 @@ class GameEngine:
                         self.last_damage_time = self.current_time
             else:
                 self.resolve_pending_attack(unit)
-        # 2. Start new attacks for units whose targets are in range
+        # 2. Start new attacks for units whose targets are already in range
         for unit in units_alive:
             self.start_unit_attack(unit, tick_start)
         # 3. Let the castle fire at Roman units in range
@@ -374,7 +424,10 @@ class GameEngine:
             if not unit.is_alive() or unit.destination is None:
                 continue
             self.move_units(unit, tick_start, units_alive)
-        # 5. Update shield wall for alive Roman Legionaries
+        # 5. Start attacks for units that moved into range during this tick
+        for unit in units_alive:
+            self.start_unit_attack(unit, self.current_time)
+        # 6. Update shield wall for alive Roman Legionaries
         alive_romans = self.get_alive_units("ROMAN")
         for unit in alive_romans:
             if isinstance(unit, Legionary):
@@ -383,4 +436,4 @@ class GameEngine:
         self.check_game_over()
         if self.state == "RUNNING" and (self.current_time >= self.time_limit or self.current_time - self.last_damage_time >= self.no_damage_timeout):
             self.state = "DRAW"
-        return self.state   
+        return self.state
