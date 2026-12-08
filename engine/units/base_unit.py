@@ -50,6 +50,7 @@ class BaseUnit:
         # Target and destination
         self.destination = None
         self.target = None
+        self.pending_target = None
 
     @property
     def HP(self) -> int:
