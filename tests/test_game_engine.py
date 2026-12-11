@@ -24,7 +24,7 @@ def to_screen(x, y, camera_x, camera_y, zoom):
 
 def run_visual_test():
     engine = GameEngine(time_limit = 300.0)
-    engine.setup_scenario()
+    engine.setup_scenario(roman_start_position="N")
 
     roman_ai = BEDLAMCrassus()
     parthian_ai = BEDLAMSurena()

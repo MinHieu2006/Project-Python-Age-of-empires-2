@@ -1,4 +1,5 @@
 import math
+import random
 from dataclasses import dataclass
 from engine.buildings.castle import Castle
 from engine.units.legionary import Legionary
@@ -35,39 +36,101 @@ class GameEngine:
         self.parthians = []
         self.castle = None
         self.shots_this_tick = []
+        # Positioning and randomization
+        self.rng = None  # Random number generator, initialized in setup_scenario()
+        self.START_DIRECTIONS = {
+            "W": (-1.0, 0.0),
+            "E": (1.0, 0.0),
+            "N": (0.0, -1.0),
+            "S": (0.0, 1.0),
+            "NW": (-1.0, -1.0),
+            "NE": (1.0, -1.0),
+            "SW": (-1.0, 1.0),
+            "SE": (1.0, 1.0),
+        }
+        self.romans_start_position = "W"  # Possible values: W, E, N, S, NW, NE, SW, SE
+        self.seed = None  # Optional seed for random number generation
 
         # Game state
         self.state = "RUNNING"  # Possible states: RUNNING, ROMANS_WIN, PARTHIANS_WIN, DRAW
 
-    def setup_scenario(self, n_legionaries: int = 60, n_trebuchets: int = 3, n_elite_cataphracts: int = 20, n_cavalry_archers: int = 20):
+    def setup_scenario(
+        self,
+        n_legionaries: int = 60,
+        n_trebuchets: int = 3,
+        n_elite_cataphracts: int = 20,
+        n_cavalry_archers: int = 20,
+        roman_start_position: str = None,
+        seed=None,
+    ):
         # Initialize the game scenario with specified numbers of units
         self.current_time = 0.0
         self.tick_count = 0
         self.last_damage_time = 0.0
         self.state = "RUNNING"
         self.shots_this_tick.clear()
-        # Spawn Castel at the center of the battlefield
-        self.castle = Castle(self.map_width / 2, self.map_height / 2)  # Example castle position and health
 
-        # Spawn Roman units at Western corner
+        if roman_start_position is not None:
+            self.romans_start_position = roman_start_position
+        if seed is not None:
+            self.seed = seed
+
+        self.rng = random.Random(self.seed)  # Initialize RNG with optional seed
+        direction = self.romans_start_position.upper()
+        if direction not in self.START_DIRECTIONS:
+            valid = ", ".join(self.START_DIRECTIONS.keys())
+            raise ValueError(f"Invalid starting direction: {self.romans_start_position}. Must be one of {valid}.")
+
+        dx, dy = self.START_DIRECTIONS[direction]
+        norm = math.hypot(dx, dy)
+        ux, uy = dx / norm, dy / norm  # Unit vector from Castle towards Roman start
+        px, py = -uy, ux               # Perpendicular unit vector for lateral spread
+        cx = self.map_width / 2.0
+        cy = self.map_height / 2.0
+
+        # Spawn Castle at the center of the battlefield
+        self.castle = Castle(cx, cy)
+
+        def spawn_pos(dist: float, lateral: float, radius: float):
+            x = cx + ux * dist + px * lateral
+            y = cy + uy * dist + py * lateral
+            x = max(radius, min(x, self.map_width - radius))
+            y = max(radius, min(y, self.map_height - radius))
+            return x, y
+
+        # Scale distances safely if map_size changes
+        half_min = min(self.map_width, self.map_height) / 2.0
+        roman_dist = min(42.0, half_min - 12.0)
+        parthian_dist = min(15.0, max(8.0, roman_dist * 0.35))
+
+        # Spawn Roman Legionaries (0.6 spacing > 0.42 so they do not start in Shield Wall)
         self.romans = []
+        cols = 10
         for i in range(n_legionaries):
-            legionary = Legionary(15.0 + (i % 10) * 0.5, 55.0 + (i // 10) * 0.5, team="ROMAN")
-            self.romans.append(legionary)
+            col = i % cols
+            row = i // cols
+            lateral = (col - (min(n_legionaries, cols) - 1) / 2.0) * 0.6
+            x, y = spawn_pos(roman_dist + row * 0.6, lateral, 0.20)
+            self.romans.append(Legionary(x, y, team="ROMAN"))
 
-        # Spawn Trebuchets at Western corner
+        # Spawn Roman Trebuchets behind Legionaries with shared deterministic RNG
+        treb_dist = roman_dist + max(1, math.ceil(n_legionaries / cols)) * 0.6 + 3.0
         for i in range(n_trebuchets):
-            trebuchet = Trebuchet(10.0, 58.0 + i * 2.0, team="ROMAN")
-            self.romans.append(trebuchet)
+            lateral = (i - (n_trebuchets - 1) / 2.0) * 2.0
+            x, y = spawn_pos(treb_dist, lateral, 0.50)
+            self.romans.append(Trebuchet(x, y, team="ROMAN"))
 
-        # Spawn Parthian units at Eastern corner
+        # Spawn Parthian units ~10-20 tiles from the Castle, between Romans and Castle
         self.parthians = []
         for i in range(n_elite_cataphracts):
-            elite_Cataphract = Elite_Cataphract(45.0 + (i % 5) * 0.8, 55.0 + (i // 5) * 0.8, team="PARTHIAN")
-            self.parthians.append(elite_Cataphract)
+            lateral = -4.0 - (i % 5) * 0.8
+            x, y = spawn_pos(parthian_dist + (i // 5) * 0.8, lateral, 0.25)
+            self.parthians.append(Elite_Cataphract(x, y, team="PARTHIAN"))
+
         for i in range(n_cavalry_archers):
-            cavalry_archer = Cavalry_Archer(45.0 + (i % 5) * 0.8, 65.0 + (i // 5) * 0.8, team="PARTHIAN")
-            self.parthians.append(cavalry_archer)
+            lateral = 4.0 + (i % 5) * 0.8
+            x, y = spawn_pos(parthian_dist + (i // 5) * 0.8, lateral, 0.25)
+            self.parthians.append(Cavalry_Archer(x, y, team="PARTHIAN"))
 
     def get_alive_units(self, team: str):
         units = self.romans if team == "ROMAN" else self.parthians
