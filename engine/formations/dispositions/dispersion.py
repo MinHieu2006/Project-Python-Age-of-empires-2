@@ -21,8 +21,5 @@ RÔLES RENVOYÉS : "tous"
 """
 
 
-from asyncio.windows_events import NULL
-
-
 def emplacements(n, centre, cap, espacement, rayon=None, rng=None, **options):
-    return NULL  # TODO
+    raise NotImplementedError  # TODO

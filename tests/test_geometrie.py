@@ -1,4 +1,3 @@
-import importlib.util
 import math
 import os
 import random
@@ -13,15 +12,7 @@ from engine.game_engine import GameEngine
 from engine.buildings.castle import Castle
 from engine.units.legionary import Legionary
 from engine.units.trebuchet import Trebuchet
-
-# Importer engine.formations exécute son __init__.py, qui plante pour l'instant
-# hors de Windows : il importe les dispositions en minuscules (fichiers en
-# majuscules) et chaque disposition importe asyncio.windows_events.
-# En attendant ces deux corrections, on charge Geometrie.py par son chemin.
-_chemin = os.path.join(ROOT_DIR, "engine", "formations", "dispositions", "Geometrie.py")
-_spec = importlib.util.spec_from_file_location("geometrie", _chemin)
-geometrie = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(geometrie)
+from engine.formations.dispositions import geometrie
 
 
 def distances_entre(points):

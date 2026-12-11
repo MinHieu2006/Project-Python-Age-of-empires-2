@@ -31,8 +31,5 @@ OPTIONS
 """
 
 
-from asyncio.windows_events import NULL
-
-
 def emplacements(n, centre, cap, espacement, rayon_trou=1.25, **options):
-    return NULL  # TODO
+    raise NotImplementedError  # TODO

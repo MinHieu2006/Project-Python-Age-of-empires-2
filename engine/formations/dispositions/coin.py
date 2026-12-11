@@ -16,8 +16,5 @@ par exemple les trébuchets), pour que la Formation y place les bonnes unités.
 """
 
 
-from asyncio.windows_events import NULL
-
-
 def emplacements(n, centre, cap, espacement, angle=60, **options):
-    return NULL  # TODO
+    raise NotImplementedError  # TODO
