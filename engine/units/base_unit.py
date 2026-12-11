@@ -1,5 +1,7 @@
 import math
 
+from engine.combat.combat import calculate_damage
+
 
 class BaseUnit:
     """Base class for all combat units in the simulation.
@@ -116,14 +118,18 @@ class BaseUnit:
         self.HP = self.HP - actual_damage
         return actual_damage
 
-    # Apply armour mitigation and deduct resulting damage from HP.
+    # Apply armour mitigation via combat.py and deduct resulting damage from HP.
     def receive_attack(self, melee_damage: int = 0, pierce_damage: int = 0, bonus: int = 0) -> int:
-        net_melee = max(0, melee_damage - self.get_melee_armour())
-        net_pierce = max(0, pierce_damage - self.get_pierce_armour())
-        total_damage = max(1, net_melee + net_pierce + bonus)
+        total_damage = calculate_damage(
+            melee_attack=melee_damage,
+            pierce_attack=pierce_damage,
+            melee_armor=self.get_melee_armour(),
+            pierce_armor=self.get_pierce_armour(),
+            bonus=bonus,
+        )
         return self.take_damage(total_damage)
 
-    # Shorcut method for taking arrow (pierce) damage
+    # Shortcut method for taking arrow (pierce) damage.
     def receive_arrow(self, pierce_attack: int) -> int:
         return self.receive_attack(pierce_damage=pierce_attack)
 

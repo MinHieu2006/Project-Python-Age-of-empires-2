@@ -1,6 +1,8 @@
 
 import math
 
+from engine.combat.combat import calculate_pierce_damage
+
 
 class Castle:
     # Permet aux unités (ex. trébuchet) de reconnaître un bâtiment
@@ -48,11 +50,7 @@ class Castle:
         self.hp = max(0, self.hp - damage)
 
     def receive_pierce_attack(self, attack, bonus=0):
-        damage = max(
-            1,
-            max(0, attack - self.pierce_armor) + bonus
-        )
-
+        damage = calculate_pierce_damage(attack, self.pierce_armor, bonus)
         self.take_damage(damage)
         return damage
 

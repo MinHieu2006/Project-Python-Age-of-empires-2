@@ -1,6 +1,10 @@
-"""100 batailles sans affichage, pour l'équilibrage."""
+"""100 batailles sans affichage, pour l'équilibrage.
+
+Les batailles sont indépendantes, donc réparties sur tous les coeurs.
+"""
 import random
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 
 from engine.game_engine import GameEngine
 from engine.units.trebuchet import Trebuchet
@@ -10,8 +14,8 @@ from ai.roman.BEDLAMCrassus import BEDLAMCrassus
 N = 100
 PAS = 0.1
 
-resultats = Counter()
-for graine in range(N):
+
+def bataille(graine):
     engine = GameEngine(time_limit=300)
     engine.setup_scenario()
 
@@ -26,8 +30,14 @@ for graine in range(N):
             general.decide(engine)
         engine.step(PAS)
 
-    resultats[engine.state] += 1
-    print(f"Bataille {graine + 1}/{N} : {engine.state} en {engine.current_time:.0f} s")
+    return engine.state, engine.current_time
 
-for etat in ["ROMANS_WIN", "PARTHIANS_WIN", "DRAW"]:
-    print(f"{etat} : {100 * resultats[etat] / N:.0f} %")
+if __name__ == "__main__":
+    resultats = Counter()
+    with ProcessPoolExecutor() as pool:
+        for graine, (etat, duree) in enumerate(pool.map(bataille, range(N))):
+            resultats[etat] += 1
+            print(f"Bataille {graine + 1}/{N} : {etat} en {duree:.0f} s")
+
+    for etat in ["ROMANS_WIN", "PARTHIANS_WIN", "DRAW"]:
+        print(f"{etat} : {100 * resultats[etat] / N:.0f} %")

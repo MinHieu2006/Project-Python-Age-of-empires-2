@@ -1,6 +1,7 @@
 import random
 from dataclasses import dataclass
 
+from engine.combat.combat import calculate_pierce_damage
 from engine.units.base_unit import BaseUnit
 
 
@@ -148,10 +149,12 @@ class Trebuchet(BaseUnit):
         return self.ACCURACY_VS_UNITS
 
     def compute_damage(self, target):
-        if getattr(target, "is_building", False):
-            return max(1, max(0, self.Pierce_attack - target.get_pierce_armour())
-                       + self.bonus_vs_buildings)
-        return max(1, max(0, self.Pierce_attack - target.get_pierce_armour()))
+        bonus = self.bonus_vs_buildings if getattr(target, "is_building", False) else 0
+        return calculate_pierce_damage(
+            self.Pierce_attack,
+            target.get_pierce_armour(),
+            bonus,
+        )
 
     def _release_shot(self, current_time):
         target = self.pending_target
