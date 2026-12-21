@@ -16,13 +16,15 @@ GRANDES LIGNES
     2. les ARCHERS harcèlent en restant à 7 tuiles (portée 8, 1 de marge) :
        ils tirent sur le trébuchet s'il est à portée, sinon sur le Romain le
        plus proche, et ils RECULENT dès qu'un légionnaire arrive à 3 ;
-    3. les CATAPHRACTAIRES attendent en ligne à 12 tuiles du trébuchet visé
-       et ne CHARGENT que quand il a moins de GARDES_MAX légionnaires
-       autour ; un cataphractaire trop amoché repart à son point d'attente.
+    3. les CATAPHRACTAIRES attendent en bloc à 14 tuiles du CHÂTEAU, du côté
+       par où arrivent les Romains, et ne CHARGENT qu'au bon moment ;
+       un cataphractaire trop amoché repart à son point d'attente.
 """
 
+import math
+
 from engine.formations.dispositions.geometrie import (
-    assigner, barycentre, cap_vers, repere_vers_carte,
+    assigner, cap_vers, repere_vers_carte, reseau_hexagonal,
 )
 from engine.units.cavalry_archer import Cavalry_Archer
 from engine.units.Elite_Cataphract import Elite_Cataphract
@@ -39,9 +41,10 @@ class Surena:
     DISTANCE_FUITE = 3.0          # un légionnaire à moins de 3 : l'archer décroche
     RECUL = 8.0                   # de combien l'archer recule quand il décroche
     RAYON_GARDE = 5.0             # rayon dans lequel on compte les gardes d'un trébuchet
-    GARDES_MAX = 8                # moins de 8 gardes = brèche : on charge
-    DISTANCE_ATTENTE = 12.0       # les cataphractaires patientent à 12 du trébuchet visé
-    ECART_ATTENTE = 1.2           # écart latéral entre cataphractaires en attente
+    PART_BRECHE = 60              # brèche = moins de 60 % de la garde moyenne par trébuchet
+    DISTANCE_ATTENTE = 14.0       # les cataphractaires patientent à 14 du CHÂTEAU
+    RANGS_ATTENTE = 4             # bloc d'attente : 4 rangs en quinconce
+    ESPACEMENT_ATTENTE = 1.0      # > 0.5 (2 x rayon 0.25) : ils ne se bloquent pas entre eux
     PV_ABANDON = 0.30             # sous 30 % de PV on abandonne l'engagement
 
     def __init__(self):
@@ -67,7 +70,8 @@ class Surena:
 
         cible = self._trebuchet_le_moins_garde(trebuchets, legionnaires)
         self._gerer_archers(archers, cible, romains, legionnaires)
-        self._gerer_cataphractaires(cataphractaires, cible, legionnaires, romains)
+        self._gerer_cataphractaires(cataphractaires, cible, trebuchets, legionnaires,
+                                    romains, engine.castle)
 
     def _gardes(self, trebuchet, legionnaires):
         return sum(1 for l in legionnaires if l.distance(trebuchet) <= self.RAYON_GARDE)
@@ -102,13 +106,17 @@ class Surena:
         cap = cap_vers((vise.x, vise.y), (unite.x, unite.y))
         return repere_vers_carte([(marge, 0.0)], (vise.x, vise.y), cap)[0]
 
-    def _gerer_cataphractaires(self, cataphractaires, cible, legionnaires, romains):
+    def _gerer_cataphractaires(self, cataphractaires, cible, trebuchets, legionnaires,
+                               romains, chateau):
         if not cataphractaires:
             return
 
         gardes = self._gardes(cible, legionnaires)
-        charge = gardes < self.GARDES_MAX
-        postes = self._postes_attente(cataphractaires, cible)
+        seuil = len(legionnaires) / len(trebuchets) * self.PART_BRECHE / 100
+        # Un trébuchet déployé ne peut ni bouger ni se replier avant 11 s, et
+        # c'est le seul moment où il menace vraiment le château : on y va.
+        charge = gardes < seuil or cible.is_unpacked()
+        postes = self._postes_attente(cataphractaires, cible, chateau)
 
         for cata, poste in assigner(cataphractaires, [(x, y, "tous") for x, y in postes]):
             # Mauvais engagement : un cataphractaire trop amoché se retire.
@@ -126,14 +134,15 @@ class Surena:
                 cata.destination = poste
                 cata.target = None                  # on ne se laisse pas attirer au corps à corps
 
-        self._noter(f"{'charge' if charge else 'attente'} sur trebuchet garde par {gardes}")
+        self._noter(f"{'charge' if charge else 'attente'} : trebuchet garde par "
+                    f"{gardes} (seuil {seuil:.0f})")
 
-    def _postes_attente(self, cataphractaires, cible):
-        cap = cap_vers((cible.x, cible.y), barycentre(cataphractaires))
-        centre = repere_vers_carte([(self.DISTANCE_ATTENTE, 0.0)], (cible.x, cible.y), cap)[0]
-        n = len(cataphractaires)
-        cotes = [(0.0, (i - (n - 1) / 2.0) * self.ECART_ATTENTE) for i in range(n)]
-        return repere_vers_carte(cotes, centre, cap)
+    def _postes_attente(self, cataphractaires, cible, chateau):
+        cap = cap_vers((chateau.x, chateau.y), (cible.x, cible.y))
+        centre = repere_vers_carte([(self.DISTANCE_ATTENTE, 0.0)], (chateau.x, chateau.y), cap)[0]
+        colonnes = math.ceil(len(cataphractaires) / self.RANGS_ATTENTE)
+        bloc = reseau_hexagonal(self.RANGS_ATTENTE, colonnes, self.ESPACEMENT_ATTENTE)
+        return repere_vers_carte(bloc, centre, cap)
 
     def _noter(self, plan):
         """Une ligne de journal par changement de plan."""

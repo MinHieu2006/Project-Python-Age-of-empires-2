@@ -16,13 +16,16 @@ Le moteur (GameEngine) se charge ensuite de faire avancer les unités.
 GRANDES LIGNES
     1. les trébuchets visent un POSTE DE TIR à 14 tuiles du château :
        hors de portée du château (11), dans leur portée à eux (16) ;
-    2. les légionnaires occupent deux zones calculées autour des trébuchets :
-       un ÉCRAN devant (là où vient la cavalerie) et un
-       ANNEAU de garde autour. "assigner" répartit les hommes sans croisement,
-       donc les plus avancés deviennent naturellement l'écran ;
-    3. l'ESPACEMENT de ces deux zones change selon la menace : serré (mur de
-       boucliers) sous les flèches, écarté dès qu'un cataphractaire approche
-       (pour ne pas donner de cible groupée à son dégât de piétinement).
+    2. les légionnaires se répartissent en TROIS zones calculées autour des
+       trébuchets, toutes jetées dans le même sac d'emplacements : "assigner"
+       donne à chacun le plus proche, donc les rôles se distribuent tout seuls
+       et les trous se rebouchent au tick suivant :
+         CHASSE   des pelotons qui marchent sur les archers menaçants ;
+         ÉCRAN    un bloc en travers de la route des cataphractaires ;
+         RÉSERVE  le reste autour des trébuchets ;
+    3. l'ESPACEMENT change selon la menace : serré (mur de boucliers) sous les
+       flèches, écarté dès qu'un cataphractaire approche (pour ne pas donner
+       de cible groupée à son dégât de piétinement).
 """
 
 import math
@@ -30,6 +33,7 @@ import math
 from engine.formations.dispositions.geometrie import (
     assigner, barycentre, cap_vers, repere_vers_carte, reseau_hexagonal, disque_hexagonal,
 )
+from engine.units.cavalry_archer import Cavalry_Archer
 from engine.units.Elite_Cataphract import Elite_Cataphract
 from engine.units.legionary import Legionary
 from engine.units.trebuchet import Trebuchet
@@ -44,8 +48,10 @@ class Crassus:
     ECART_TREBUCHETS = 3.0        # écart latéral entre deux trébuchets au poste de tir
     DISTANCE_ECRAN = 6.0          # l'écran se tient à 6 tuiles devant les trébuchets
     RANGS_ECRAN = 3               # épaisseur de l'écran (3 rangs en quinconce)
-    PART_ECRAN = 50               # % des légionnaires prévus pour l'écran
-    RAYON_GARDE = 4.0             # trou central de l'anneau de garde (laisse la place aux trébuchets)
+    PART_ECRAN = 50               # % des légionnaires restants prévus pour l'écran
+    RAYON_GARDE = 4.0             # trou central de la réserve (laisse la place aux trébuchets)
+    DISTANCE_MENACE = 10.0        # archer à moins de 10 d'un trébuchet (portée 8 + marge) : on le chasse
+    TAILLE_PELOTON = 6            # légionnaires par peloton de chasse (pair : 2 rangs)
     ESPACEMENT_SERRE = 0.41       # <= 0.42 : mur de boucliers (+6 d'armure perforante)
     ESPACEMENT_DISPERSE = 0.90    # > 0.75 : deux voisins ne sont plus piétinés ensemble
     DISTANCE_DISPERSION = 12.0    # on se disperse si un cataphractaire est à moins de 12
@@ -105,6 +111,14 @@ class Crassus:
                 return self.ESPACEMENT_DISPERSE
         return self.ESPACEMENT_SERRE
 
+    def _archers_menacants(self, ennemis, trebuchets, nb_max):
+        centre = barycentre(trebuchets)
+        menacants = [e for e in ennemis
+                     if isinstance(e, Cavalry_Archer)
+                     and min(e.distance(t) for t in trebuchets) <= self.DISTANCE_MENACE]
+        menacants.sort(key=lambda a: math.dist((a.x, a.y), centre))
+        return menacants[:nb_max]
+
     def _gerer_legionnaires(self, legionnaires, trebuchets, ennemis, chateau):
         if not legionnaires:
             return
@@ -113,18 +127,33 @@ class Crassus:
         cap = cap_vers(centre, (chateau.x, chateau.y))
         espacement = self._espacement(ennemis, centre)
 
-        # Écran : un certain nombre de légionnaires devant les trébuchets.
-        n_ecran = max(1, len(legionnaires) * self.PART_ECRAN // 100)
+        # 1. CHASSE : un peloton marche sur chaque archer menaçant pour le faire décrocher.
+        # Jamais plus de la moitié de l'armée.
+        nb_pelotons = len(legionnaires) // (2 * self.TAILLE_PELOTON)
+        emplacements = []
+        for archer in self._archers_menacants(ennemis, trebuchets, nb_pelotons):
+            # Peloton toujours serré : un groupe qui avance sous les flèches a
+            # besoin de son mur de boucliers, même quand le reste est dispersé.
+            bloc = reseau_hexagonal(2, self.TAILLE_PELOTON // 2, self.ESPACEMENT_SERRE)
+            emplacements += [(x, y, "tous") for x, y in
+                             repere_vers_carte(bloc, (archer.x, archer.y),
+                                               cap_vers(centre, (archer.x, archer.y)))]
+        n_chasse = len(emplacements)
+
+        # 2. ÉCRAN : bloc en travers de la route des cataphractes.
+        restants = max(0, len(legionnaires) - n_chasse)
+        n_ecran = max(1, restants * self.PART_ECRAN // 100)
         colonnes = math.ceil(n_ecran / self.RANGS_ECRAN)
         poste_ecran = repere_vers_carte([(self.DISTANCE_ECRAN, 0.0)], centre, cap)[0]
-        emplacements = [(x, y, "tous") for x, y in
-                        repere_vers_carte(reseau_hexagonal(self.RANGS_ECRAN, colonnes, espacement),
-                                          poste_ecran, cap)]
-
-        # Garde : le reste en anneau autour des trébuchets (trou central = leur place).
-        n_garde = len(legionnaires) - n_ecran
         emplacements += [(x, y, "tous") for x, y in
-                         repere_vers_carte(disque_hexagonal(n_garde, espacement, self.RAYON_GARDE),
+                         repere_vers_carte(reseau_hexagonal(self.RANGS_ECRAN, colonnes, espacement),
+                                           poste_ecran, cap)]
+
+        # 3. RÉSERVE : le reste autour des trébuchets, pour intercepter au contact
+        # les cataphractes qui auraient percé l'écran.
+        n_reserve = restants - n_ecran
+        emplacements += [(x, y, "tous") for x, y in
+                         repere_vers_carte(disque_hexagonal(n_reserve, espacement, self.RAYON_GARDE),
                                            centre, cap)]
 
         for legionnaire, point in assigner(legionnaires, emplacements):
@@ -133,7 +162,8 @@ class Crassus:
             a_portee = [e for e in ennemis if legionnaire.distance(e) <= self.PORTEE_ENGAGEMENT]
             legionnaire.target = min(a_portee, key=legionnaire.distance) if a_portee else None
 
-        self._noter(f"ecran {n_ecran} + garde {n_garde}, espacement {espacement}")
+        self._noter(f"chasse {n_chasse} + ecran {n_ecran} + reserve {n_reserve}, "
+                    f"espacement {espacement}")
 
     def _noter(self, plan):
         """Une ligne de journal par changement de plan."""
