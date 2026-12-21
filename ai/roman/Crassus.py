@@ -52,6 +52,7 @@ class Crassus:
     RAYON_GARDE = 4.0             # trou central de la réserve (laisse la place aux trébuchets)
     DISTANCE_MENACE = 10.0        # archer à moins de 10 d'un trébuchet (portée 8 + marge) : on le chasse
     TAILLE_PELOTON = 6            # légionnaires par peloton de chasse (pair : 2 rangs)
+    PORTEE_CHATEAU = 12.0         # portée du château (11) + 1 de marge : aucun poste là-dedans
     ESPACEMENT_SERRE = 0.41       # <= 0.42 : mur de boucliers (+6 d'armure perforante)
     ESPACEMENT_DISPERSE = 0.90    # > 0.75 : deux voisins ne sont plus piétinés ensemble
     DISTANCE_DISPERSION = 12.0    # on se disperse si un cataphractaire est à moins de 12
@@ -105,11 +106,16 @@ class Crassus:
                 treb.destination = poste
                 treb.target = chateau
 
-    def _espacement(self, ennemis, centre):
-        for e in ennemis:
-            if isinstance(e, Elite_Cataphract) and math.dist((e.x, e.y), centre) < self.DISTANCE_DISPERSION:
-                return self.ESPACEMENT_DISPERSE
-        return self.ESPACEMENT_SERRE
+    def _hors_portee_chateau(self, point, chateau):
+        if math.dist(point, (chateau.x, chateau.y)) >= self.PORTEE_CHATEAU:
+            return point
+        cap = cap_vers((chateau.x, chateau.y), point)
+        return repere_vers_carte([(self.PORTEE_CHATEAU, 0.0)], (chateau.x, chateau.y), cap)[0]
+
+    def _sous_laisse(self, point, centre):
+        if math.dist(point, centre) <= self.DISTANCE_MENACE:
+            return point
+        return repere_vers_carte([(self.DISTANCE_MENACE, 0.0)], centre, cap_vers(centre, point))[0]
 
     def _archers_menacants(self, ennemis, trebuchets, nb_max):
         centre = barycentre(trebuchets)
@@ -125,33 +131,40 @@ class Crassus:
 
         centre = barycentre(trebuchets)
         cap = cap_vers(centre, (chateau.x, chateau.y))
-        espacement = self._espacement(ennemis, centre)
 
-        # 1. CHASSE : un peloton marche sur chaque archer menaçant pour le faire décrocher.
-        # Jamais plus de la moitié de l'armée.
-        nb_pelotons = len(legionnaires) // (2 * self.TAILLE_PELOTON)
+        cataphractaires = [e for e in ennemis if isinstance(e, Elite_Cataphract)]
+        # Les cataphractes assez près pour que la charge soit la menace du moment.
+        charge = [k for k in cataphractaires
+                  if math.dist((k.x, k.y), centre) < self.DISTANCE_DISPERSION]
+        espacement = self.ESPACEMENT_DISPERSE if charge else self.ESPACEMENT_SERRE
+
+        n_ecran = max(1, len(legionnaires) * self.PART_ECRAN // 100)
+
+        # 1. CHASSE : un peloton marche sur chaque archer menaçant pour le faire
+        # décrocher, avec ce qui reste une fois l'écran garni.
+        nb_pelotons = (len(legionnaires) - n_ecran) // (2 * self.TAILLE_PELOTON)
         emplacements = []
         for archer in self._archers_menacants(ennemis, trebuchets, nb_pelotons):
+            ancre = self._sous_laisse((archer.x, archer.y), centre)
             # Peloton toujours serré : un groupe qui avance sous les flèches a
             # besoin de son mur de boucliers, même quand le reste est dispersé.
             bloc = reseau_hexagonal(2, self.TAILLE_PELOTON // 2, self.ESPACEMENT_SERRE)
             emplacements += [(x, y, "tous") for x, y in
-                             repere_vers_carte(bloc, (archer.x, archer.y),
-                                               cap_vers(centre, (archer.x, archer.y)))]
+                             repere_vers_carte(bloc, ancre, cap_vers(centre, ancre))]
         n_chasse = len(emplacements)
 
         # 2. ÉCRAN : bloc en travers de la route des cataphractes.
-        restants = max(0, len(legionnaires) - n_chasse)
-        n_ecran = max(1, restants * self.PART_ECRAN // 100)
         colonnes = math.ceil(n_ecran / self.RANGS_ECRAN)
-        poste_ecran = repere_vers_carte([(self.DISTANCE_ECRAN, 0.0)], centre, cap)[0]
+        cap_ecran = cap_vers(centre, barycentre(cataphractaires)) if cataphractaires else cap
+        poste_ecran = repere_vers_carte([(self.DISTANCE_ECRAN, 0.0)], centre, cap_ecran)[0]
+        poste_ecran = self._hors_portee_chateau(poste_ecran, chateau)
         emplacements += [(x, y, "tous") for x, y in
                          repere_vers_carte(reseau_hexagonal(self.RANGS_ECRAN, colonnes, espacement),
-                                           poste_ecran, cap)]
+                                           poste_ecran, cap_ecran)]
 
         # 3. RÉSERVE : le reste autour des trébuchets, pour intercepter au contact
         # les cataphractes qui auraient percé l'écran.
-        n_reserve = restants - n_ecran
+        n_reserve = max(0, len(legionnaires) - n_chasse - n_ecran)
         emplacements += [(x, y, "tous") for x, y in
                          repere_vers_carte(disque_hexagonal(n_reserve, espacement, self.RAYON_GARDE),
                                            centre, cap)]
