@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(Racine, "visualisation", "gui"))
 
 from main_map import main
 from engine.units.legionary import Legionary
-from engine.formations.dispositions import cercle, ligne, bloc, colonne
+from engine.formations.dispositions import cercle, ligne, bloc, colonne, ecran
 
 if __name__ == "__main__":
     # ligne.emplacements renvoie une liste de (x, y, role) : une position par unité
@@ -17,7 +17,9 @@ if __name__ == "__main__":
     # bloc.emplacements renvoie une liste de (x, y, role) : une position par unité
     # places = bloc.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, rangs=5, colonnes=5)
     # colonne.emplacements renvoie une liste de (x, y, role) : une position par unité
-    places = colonne.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, largeur=5)
+    #places = colonne.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, largeur=5)
+    # ecran.emplacements renvoie une liste de (x, y, role) : une position par unité
+    places = ecran.emplacements(50, centre=(2.5, 2.5), cap=0.0, espacement=0.41, rangs=3, quinconce=True, protege=(60, 60), menace=(100, 40), distance=10.0)
 
     unites = [Legionary(x, y) for x, y, _ in places]
     main(unites=unites)

@@ -21,6 +21,22 @@ OPTIONS
 RÔLES RENVOYÉS : "tous"
 """
 
+import math
+from ..geometrie import cap_vers
+from .ligne import emplacements as ligne_emplacements
 
-def emplacements(n, centre, cap, espacement, protege=None, menace=None, distance=3.0, **options):
-    raise NotImplementedError  # TODO
+def emplacements(n, centre, cap, espacement, rangs=1, quinconce=False, protege=None, menace=None, distance=3.0, **options):
+    """Renvoie n emplacements (x, y, "tous") alignés en travers de la menace."""
+    if n <= 0:
+        return []
+
+    # --- 1. Direction de l'écran et point central ------------------------
+    # Le cap de l'écran est la direction protégé -> menace. Son centre est sur
+    # cette droite, à `distance` du protégé.
+    if protege is not None and menace is not None:
+        cap = cap_vers(protege, menace)
+        centre = (protege[0] + distance * math.cos(cap), protege[1] + distance * math.sin(cap))
+
+    # --- 2. Quelle forme ? On délègue à ligne -----------------------------
+    # On veut une ligne perpendiculaire à la menace, centrée sur le centre.
+    return ligne_emplacements(n, centre, cap, espacement, rangs=rangs, quinconce=quinconce)
