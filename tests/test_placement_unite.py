@@ -7,12 +7,11 @@ sys.path.insert(0, os.path.join(Racine, "visualisation", "gui"))
 
 from main_map import main
 from engine.units.legionary import Legionary
+from engine.formations.dispositions import ligne
 
 if __name__ == "__main__":
-    # Créez une liste d'unités pour le test
-    unites = [
-        Legionary(5.5, 5.5), #ici correspond à la position de la tuile sur la carte (colonne, ligne) pas en pixel
-        Legionary(10.5, 10.5),
-        Legionary(15.5, 15.5)
-    ]
+    # ligne.emplacements renvoie une liste de (x, y, role) : une position par unité
+    places = ligne.emplacements(20, centre=(10.5, 10.5), cap=0.0, espacement=0.41, rangs=1)
+
+    unites = [Legionary(x, y) for x, y, _ in places]
     main(unites=unites)

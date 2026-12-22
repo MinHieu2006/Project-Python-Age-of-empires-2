@@ -23,7 +23,7 @@ GRANDES LIGNES
 
 import math
 
-from engine.formations.dispositions.geometrie import (
+from engine.formations.geometrie import (
     assigner, cap_vers, repere_vers_carte, reseau_hexagonal,
 )
 from engine.units.cavalry_archer import Cavalry_Archer

@@ -12,7 +12,7 @@ from engine.game_engine import GameEngine
 from engine.buildings.castle import Castle
 from engine.units.legionary import Legionary
 from engine.units.trebuchet import Trebuchet
-from engine.formations.dispositions import geometrie
+from engine.formations import geometrie
 
 
 def distances_entre(points):

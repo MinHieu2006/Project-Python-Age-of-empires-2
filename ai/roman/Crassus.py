@@ -30,7 +30,7 @@ GRANDES LIGNES
 
 import math
 
-from engine.formations.dispositions.geometrie import (
+from engine.formations.geometrie import (
     assigner, barycentre, cap_vers, repere_vers_carte, reseau_hexagonal, disque_hexagonal,
 )
 from engine.units.cavalry_archer import Cavalry_Archer
