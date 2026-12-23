@@ -187,6 +187,7 @@ class Formation:
         """"Transforme cette formation en une autre."
         Change la disposition active et réassigne les unités aux nouveaux
         emplacements ; le centre et les unités ne changent pas."""
+        self.ancre = None
         self.disposition = nouvelle_disposition
         self.options = options
         self.rotation = 0.0
@@ -195,19 +196,30 @@ class Formation:
         """"Scinde cette formation." Renvoie deux nouvelles Formation.
         critere : fonction unité -> True/False, ou un nombre (les N premières).
         Ex. séparer les cataphractaires des archers, ou une aile gauche."""
-        if isinstance(critere, int):
-            critere = lambda u: self.unites.index(u) < critere
-        unites1 = [u for u in self.unites if critere(u)]
-        unites2 = [u for u in self.unites if not critere(u)]
-        return Formation(unites1, disposition=self.disposition, centre=self.centre, cap=self.cap, espacement=self.espacement_demande, role_de=self.role_de, **self.options),
+        if callable(critere):
+            premier = [u for u in self.unites if critere(u)]
+            reste = [u for u in self.unites if not critere(u)]
+        else:                                   # un nombre : les N premières
+            premier, reste = self.unites[:critere], self.unites[critere:]
+        self.unites = []                        # cette formation est vidée
+        return self._copie_avec(premier), self._copie_avec(reste)
+
+    def _copie_avec(self, unites):
+        """Même réglages, mais son centre est celui de SES unités."""
+        copie = Formation(unites, self.disposition, centre=barycentre(unites), cap=self.cap,
+                        espacement=self.espacement_demande, role_de=self.role_de,
+                        graine=self.graine, **self.options)
+        copie.facteur_ecart = self.facteur_ecart
+        copie.rotation, copie.phase = self.rotation, self.phase
+        copie.ancre, copie.but = self.ancre, self.but      # elles continuent vers le même but
+        copie.en_position = self.en_position
+        return copie
 
     def fusionner(self, autre):
         """"Fusionne ces deux formations." Absorbe les unités de `autre`
         (la formation `autre` n'est plus à utiliser ensuite) et recalcule."""
-        self.unites.extend(autre.unites)
-        self.espacement_demande = max(self.espacement_demande, autre.espacement_demande)
-        self.options.update(autre.options)
-        self.update(0.0)  # recalcule les emplacements et destinations
+        self.unites += autre.unites
+        autre.unites = []
 
     def vitesse_groupe(self):
         """Vitesse du centre = vitesse de l'unité la plus lente du groupe."""
