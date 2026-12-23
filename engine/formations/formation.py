@@ -32,11 +32,19 @@ import random
 from . import DISPOSITIONS
 from .geometrie import assigner, barycentre, espacement_minimal
 
+def _position(valeur):
+    """Une unité (ou un bâtiment) -> son (x, y) actuel ; tout le reste est rendu tel quel.
+    Permet à l'IA de passer une unité comme ancre, menace ou protégé : update
+    relit sa position à jour à chaque appel."""
+    if hasattr(valeur, "x") and hasattr(valeur, "y"):
+        return (valeur.x, valeur.y)
+    return valeur
+
 class Formation:
     def __init__(self, unites, disposition="ligne", centre=None, cap=0.0, espacement=None, role_de=None, **options):
         self.unites = list(unites) #liste d'unités à regrouper
         self.disposition = disposition #nom de la dispoition utilisé ("ligne", "cercle", "bloc"...).
-        self.centre = centre
+        self.centre = centre if centre is not None else (barycentre(self.unites) or (0.0, 0.0))
         self.cap = cap #angle en radians ; par défaut 0.
         self.espacement = espacement #par défaut espacement_minimal(unites); on le remonte s'il est trop petit.
         self.role_de = role_de #fonction unité -> role pour les formations mixtes (ex. anneau : trébuchet -> "centre", légionnaire -> "mur").
@@ -44,6 +52,12 @@ class Formation:
         self.phase = 0.0
         self.but = None          # point que le centre cherche à atteindre
         self.en_position = False  # True = centre figé (ex. trébuchets qui tirent)
+        self.espacement_demande = espacement
+        self.facteur_ecart = 1.0 
+        self.rotation = 0.0
+        self.ancre = None
+        self.graine = 0
+        self._affectation = []
 
     # Mise à jour (appelée à chaque tick par le moteur / l'IA)
 
@@ -76,6 +90,7 @@ class Formation:
                 unite.destination = point
 
     #aide de pour update : retirer les morts, avancer le centre, calculer l'espacement, passer les options à la disposition.
+    
     def _avancer_centre(self, dt):
         """Étape 2 : le centre suit l'ancre, ou marche vers le but à la vitesse du groupe."""
         if self.en_position:
@@ -126,6 +141,7 @@ class Formation:
         return max(par_role.values(), key=len, default=[])
 
     # Ordres de groupe
+    
     def avancer_vers(self, point):
         """"Avance cette formation vers ce point."
         Change le but du centre ; le cap se met à jour vers ce point.
@@ -154,12 +170,18 @@ class Formation:
         Disposition "ecran" : les emplacements sont alignés sur un segment
         perpendiculaire à la droite (protégé -> menace), à `distance` du protégé,
         et recalculés à chaque tick car menace et protégé bougent."""
-        raise NotImplementedError  # TODO
+        self.transformer("ecran", menace=menace, protege=protege, distance=distance)
+        self.ancre = protege                   # le centre suit le protégé
+        self.but = None                        # le centre ne marche plus vers un point
 
     def ecarter(self, facteur=2.0):
         """"Écarte cette formation." Multiplie l'espacement par `facteur`
         (sans descendre sous l'espacement minimal) ou passe en "dispersion"."""
-        raise NotImplementedError  # TODO
+        self.facteur_ecart = facteur
+        if facteur > 10.0:
+            self.transformer("dispersion", rayon=None)  # rayon calculé selon le nombre d'unités
+            self.ancre = None
+            self.but = None
 
     def transformer(self, nouvelle_disposition, **options):
         """"Transforme cette formation en une autre."
@@ -173,29 +195,27 @@ class Formation:
         """"Scinde cette formation." Renvoie deux nouvelles Formation.
         critere : fonction unité -> True/False, ou un nombre (les N premières).
         Ex. séparer les cataphractaires des archers, ou une aile gauche."""
-        raise NotImplementedError  # TODO
-
+        if isinstance(critere, int):
+            critere = lambda u: self.unites.index(u) < critere
+        unites1 = [u for u in self.unites if critere(u)]
+        unites2 = [u for u in self.unites if not critere(u)]
+        return Formation(unites1, disposition=self.disposition, centre=self.centre, cap=self.cap, espacement=self.espacement_demande, role_de=self.role_de, **self.options),
 
     def fusionner(self, autre):
         """"Fusionne ces deux formations." Absorbe les unités de `autre`
         (la formation `autre` n'est plus à utiliser ensuite) et recalcule."""
-        raise NotImplementedError  # TODO
-
+        self.unites.extend(autre.unites)
+        self.espacement_demande = max(self.espacement_demande, autre.espacement_demande)
+        self.options.update(autre.options)
+        self.update(0.0)  # recalcule les emplacements et destinations
 
     def vitesse_groupe(self):
         """Vitesse du centre = vitesse de l'unité la plus lente du groupe."""
-        return min(unite.vitesse for unite in self.unites) if self.unites else 0.0
+        return min(unite.speed for unite in self.unites) if self.unites else 0.0
 
     def retirer_morts(self):
         """Retire de la liste les unités qui ne sont plus vivantes."""
         self.unites = [u for u in self.unites if u.is_alive()]
-
-    def _position(unite_ou_point):
-        """Renvoie la position (x, y) d'une unité ou d'un point."""
-        if isinstance(unite_ou_point, tuple):
-            return unite_ou_point
-        else:
-            return unite_ou_point.position
 
     def est_formee(self, tolerance=0.5):
         """True si chaque unité est à moins de `tolerance` tuile de son emplacement
@@ -205,4 +225,4 @@ class Formation:
     def figer(self, actif=True):
         """Mode "en position" : le centre ne bouge plus. Sert quand les
         trébuchets se déploient (ils ne peuvent plus bouger pendant 11 s)."""
-        raise NotImplementedError  # TODO
+        self.en_position = actif
