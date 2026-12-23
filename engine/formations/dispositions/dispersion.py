@@ -21,15 +21,16 @@ RÔLES RENVOYÉS : "tous"
 """
 
 import math
-import random
 
 ESSAIS_PAR_POINT = 50       # tirages avant de décider que la zone est trop petite
 
 
-def emplacements(n, centre, cap, espacement, rayon=None, **options):
+def emplacements(n, centre, cap, espacement, rayon=None, rng=None, **options):
     """Renvoie n emplacements (x, y, "tous") au hasard dans un disque, à >= espacement les uns des autres."""
     if n <= 0:
         return []
+    if rng is None:
+        raise ValueError("dispersion.emplacements : il faut passer rng=engine.Random()")
 
     # --- 1. Taille de la zone --------------------------------------------
     # Par défaut, chaque unité dispose d'environ 3 * espacement² de surface :
@@ -44,8 +45,8 @@ def emplacements(n, centre, cap, espacement, rayon=None, **options):
     points = []
     while len(points) < n:
         for _ in range(ESSAIS_PAR_POINT):
-            r = rayon * math.sqrt(random.random())      # sqrt : répartition uniforme sur la surface
-            angle = 2 * math.pi * random.random()
+            r = rayon * math.sqrt(rng.random())      # sqrt : répartition uniforme sur la surface
+            angle = 2 * math.pi * rng.random()
             p = (r * math.cos(angle), r * math.sin(angle))
             if all(math.dist(p, q) >= espacement for q in points):
                 points.append(p)

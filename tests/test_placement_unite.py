@@ -1,5 +1,6 @@
 import os
 import sys
+import random
 
 Racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, Racine)
@@ -36,7 +37,7 @@ if __name__ == "__main__":
             places = coin.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, angle=60, nb_arriere=20, espacement_arriere=1.1)
         case "dispersion":
             # dispersion.emplacements renvoie une liste de (x, y, role) : une position par unité
-            places = dispersion.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, rayon=5.0)
+            places = dispersion.emplacements(50, centre=(10.5, 10.5), cap=0.0, espacement=0.41, rayon=5.0, rng=random)
 
     unites = [Legionary(x, y) for x, y, _ in places] if statut != "anneau" else [Trebuchet(x, y) if role == "centre" else Legionary(x, y) for x, y, role in places]
     main(unites=unites)
