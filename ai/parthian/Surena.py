@@ -14,10 +14,15 @@ unit.destination (où aller) et unit.target (qui attaquer).
 
 import math
 
+<<<<<<< HEAD
 from ai.general import General
 from engine.formations.dispositions.geometrie import (
     assigner, barycentre, cap_vers, ecart_angulaire, espacement_minimal,
     point_a_distance, repere_vers_carte, reseau_hexagonal,
+=======
+from engine.formations.geometrie import (
+    assigner, cap_vers, repere_vers_carte, reseau_hexagonal,
+>>>>>>> 87d58885f75491b6ec5bbe14385357b20003076f
 )
 from engine.units.cavalry_archer import Cavalry_Archer
 from engine.units.Elite_Cataphract import Elite_Cataphract
