@@ -58,6 +58,7 @@ class BaseUnit:
         self.destination = None         # (x, y) coordinates the unit is moving towards
         self.target = None              # Current enemy unit or building to engage
         self.pending_target = None      # Target awaiting damage at the end of attack animation
+        self.moved_this_tick = False    # Set by the engine: a unit that moved cannot attack
 
     @property
     def HP(self) -> int:

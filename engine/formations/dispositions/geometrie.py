@@ -234,3 +234,17 @@ def barycentre(unites):
 def cap_vers(depart, arrivee):
     """Angle en radians de `depart` vers `arrivee` (les deux sont des (x, y))."""
     return math.atan2(arrivee[1] - depart[1], arrivee[0] - depart[0])
+
+
+def ecart_angulaire(a, b):
+    """Écart absolu entre deux caps, entre 0 et pi (le tour est refermé)."""
+    return abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+
+
+def point_a_distance(centre, distance, vers):
+    """Le point situé à `distance` de `centre`, dans la direction de `vers`.
+
+    Sert à borner un point : rapprocher un poste trop lointain, repousser un
+    poste trop proche, reculer en ligne droite. `vers` est un (x, y).
+    """
+    return repere_vers_carte([(distance, 0.0)], centre, cap_vers(centre, vers))[0]

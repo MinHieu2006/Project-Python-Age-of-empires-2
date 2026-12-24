@@ -118,7 +118,7 @@ class GameEngine:
         for i in range(n_trebuchets):
             lateral = (i - (n_trebuchets - 1) / 2.0) * 2.0
             x, y = spawn_pos(treb_dist, lateral, 0.50)
-            self.romans.append(Trebuchet(x, y, team="ROMAN"))
+            self.romans.append(Trebuchet(x, y, team="ROMAN", rng=self.rng))
 
         # Spawn Parthian units ~10-20 tiles from the Castle, between Romans and Castle
         self.parthians = []
@@ -453,6 +453,11 @@ class GameEngine:
         if obstacle is not None:
             self.slide_along(unit, obstacle, wanted_x, wanted_y, destination, units)
 
+        # A unit that actually changed position has spent this tick moving, so it
+        # may not also attack (see "units cannot move and attack at the same time").
+        # A unit blocked against an obstacle has not moved and may still strike.
+        unit.moved_this_tick = math.hypot(unit.x - start_x, unit.y - start_y) > 1e-9
+
     def step(self, delta_time: float):
         # Advance the game state by delta_time seconds
         if self.castle is None:
@@ -467,6 +472,8 @@ class GameEngine:
         self.current_time += delta_time
         self.tick_count += 1
         units_alive = self.get_alive_units("ROMAN") + self.get_alive_units("PARTHIAN")
+        for unit in units_alive:
+            unit.moved_this_tick = False
         # 1. Resolve ongoing trebuchet actions and pending attacks finishing this tick
         for unit in units_alive:
             if isinstance(unit, Trebuchet):
@@ -477,9 +484,12 @@ class GameEngine:
                         self.last_damage_time = self.current_time
             else:
                 self.resolve_pending_attack(unit)
-        # 2. Start new attacks for units whose targets are already in range
+        # 2. Start new attacks for units standing still with a target already in range.
+        # A unit with an unreached destination is executing a move order: it gets its
+        # chance in phase 5 instead, and only if it turned out not to have moved.
         for unit in units_alive:
-            self.start_unit_attack(unit, tick_start)
+            if unit.destination is None:
+                self.start_unit_attack(unit, tick_start)
         # 3. Let the castle fire at Roman units in range
         self.update_castle(tick_start)
         # 4. Move units that are alive, have a destination, and are not locked in animation
@@ -487,9 +497,11 @@ class GameEngine:
             if not unit.is_alive() or unit.destination is None:
                 continue
             self.move_units(unit, tick_start, units_alive)
-        # 5. Start attacks for units that moved into range during this tick
+        # 5. Start attacks for units that did not move this tick: either they had no
+        # destination, or they were blocked (typically pressed against their target).
         for unit in units_alive:
-            self.start_unit_attack(unit, self.current_time)
+            if not unit.moved_this_tick:
+                self.start_unit_attack(unit, self.current_time)
         # 6. Update shield wall for alive Roman Legionaries
         alive_romans = self.get_alive_units("ROMAN")
         for unit in alive_romans:

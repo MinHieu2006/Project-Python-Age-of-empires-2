@@ -6,6 +6,8 @@ import random
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 
+from ai.parthian.Surena import Surena
+from ai.roman.Crassus import Crassus
 from engine.game_engine import GameEngine
 from engine.units.trebuchet import Trebuchet
 from ai.parthian.BEDLAMSurena import BEDLAMSurena
@@ -24,7 +26,7 @@ def bataille(graine):
         if isinstance(unite, Trebuchet):
             unite.rng = alea
 
-    generaux = [BEDLAMSurena(), BEDLAMCrassus()]
+    generaux = [Surena(), Crassus()]
     while engine.state == "RUNNING":
         for general in generaux:
             general.decide(engine)

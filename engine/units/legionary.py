@@ -1,5 +1,9 @@
 from engine.units.base_unit import BaseUnit                                                       
 class Legionary(BaseUnit):
+
+    SHIELD_WALL_RANGE = 0.42      # distance maximale entre deux voisins du mur de boucliers
+    SHIELD_WALL_VOISINS = 4       # nombre de voisins qu'il faut à cette distance
+
     def __init__(self, x: float, y: float, team: str = "ROMAN"):
         super().__init__(                                                                         
                 x=x,                                                                                  
@@ -45,9 +49,9 @@ class Legionary(BaseUnit):
             if other is self:
                 continue
             if isinstance(other, Legionary) and other.team == self.team and other.is_alive():
-                if self.distance(other) <= 0.42:
+                if self.distance(other) <= self.SHIELD_WALL_RANGE:
                     neighbours += 1
-        self.shield_wall = neighbours >= 4
+        self.shield_wall = neighbours >= self.SHIELD_WALL_VOISINS
 
 
     
