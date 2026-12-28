@@ -7,7 +7,6 @@ py -m tests.visu_IA aucun BEDLAMRomain     ("aucun" = pas d'IA pour ce camp)
 Une IA = un fichier ai/parthian/NOM.py (ou ai/roman/NOM.py)
 avec une classe NOM qui a une méthode decide(self, engine).
 """
-import importlib
 import os
 import sys
 
@@ -18,9 +17,9 @@ sys.path.insert(0, os.path.join(RACINE, "visualisation", "gui"))
 import pygame
 
 from main_map import main
-from engine.game_engine import GameEngine
 from engine.buildings.castle import Castle
 from engine.units.trebuchet import Trebuchet
+from scenarios.carrhae import Carrhae
 
 IA_PARTHE = None
 IA_ROMAINE = None
@@ -28,13 +27,6 @@ PAS = 0.1                       # le moteur avance par pas de 0.1 s
 
 derniere_trace = [-10.0]
 stats = {"tirs": 0, "touches": 0, "degats": 0}
-
-def charger_ia(nom, dossier):
-    if nom is None or nom == "aucun":
-        return None
-    module = importlib.import_module(f"ai.{dossier}.{nom}")   # comme "import ai.dossier.nom"
-    return getattr(module, nom)()                              # la classe du même nom
-
 
 def texte_journal(general):
     if general is None:
@@ -49,23 +41,23 @@ def texte_journal(general):
 
 
 def lancer(nom_parthe=IA_PARTHE, nom_romain=IA_ROMAINE):
-    parthe = charger_ia(nom_parthe, "parthian")
-    romain = charger_ia(nom_romain, "roman")
-    generaux = [g for g in (parthe, romain) if g is not None]   # on enlève les camps sans IA
+    """La même bataille que le tournoi : départ un peu décalé, donc différente à chaque lancement."""
+    parthe, romain = (None if nom == "aucun" else nom for nom in (nom_parthe, nom_romain))
+    Carrhae(romain, parthe)
 
-    engine = GameEngine()
-    engine.setup_scenario()
+
+def afficher(engine, parthe, romain, avancer, vitesse=1.0):
+    """Montre la bataille ; `avancer()` la fait progresser d'un pas."""
+    nom_parthe, nom_romain = (type(g).__name__ if g else "aucun" for g in (parthe, romain))
     unites = engine.romans + engine.parthians   # main_map dessine cette liste
     en_retard = [0.0]                           # temps réel pas encore simulé
     police = [] 
     chateau = engine.castle                     # créée une seule fois, à la 1re image
 
     def mise_a_jour(dt):
-        en_retard[0] += dt
+        en_retard[0] += dt * vitesse
         while en_retard[0] >= PAS and engine.state == "RUNNING":
-            for general in generaux:
-                general.decide(engine)
-            engine.step(PAS)
+            avancer()
             en_retard[0] -= PAS
 
          # affichages des infos des trebuchets dans la console
