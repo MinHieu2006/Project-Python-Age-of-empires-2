@@ -1,32 +1,31 @@
-"""Général parthe "Surena".
+"""Surena, le général parthe : harceler, attirer, charger dans le trou.
 
-Ce que doit faire le général Parthe (section 75 du sujet) :
-- il n'a pas besoin de tuer 60 légionnaires, seulement les 3 trébuchets ;
-- les archers à cheval créent la pression et forcent les Romains à se
-  déformer (ils reculent quand les légionnaires se rapprochent) ;
-- les cataphractaires exploitent le mauvais moment : ils attaquent par un
-  côté dégagé et foncent sur les trébuchets par la brèche ;
-- on abandonne un mauvais engagement plutôt que de sacrifier la cavalerie.
+Les Parthes n'ont pas à tuer soixante légionnaires : il suffit de détruire les trébuchets.
 
-Le général ne déplace rien lui-même : il remplit seulement
-unit.destination (où aller) et unit.target (qui attaquer).
+ARCHERS, deux groupes en ligne lâche
+- chacun choisit le trébuchet le moins gardé et s'en approche par le côté où il y a le
+  moins de légionnaires, l'autre groupe prenant une autre direction ;
+- il tire à la limite de sa portée : les trébuchets d'abord, puis les légionnaires qui
+  n'ont pas leur mur de boucliers ;
+- dès que des légionnaires approchent, il recule. S'ils l'ont suivi loin des
+  trébuchets, c'est un LEURRE : il les entraîne encore plus loin.
+
+CATAPHRACTAIRES, en coin
+- ATTENTE  hors d'atteinte, face au secteur le moins couvert ;
+- CHARGE   dès que le coin est formé et que peu de légionnaires barrent la route d'un
+           trébuchet. Plus le château a souffert, plus on accepte d'en trouver sur le
+           chemin. Le coin reste groupé jusqu'au choc, puis chacun force le passage ;
+- REPLI    si la brèche se referme, ou si la charge coûte trop cher ou dure trop :
+           on reforme le coin à l'écart.
 """
 
 import math
 
-<<<<<<< HEAD
 from ai.general import General
-from engine.formations.dispositions.geometrie import (
-    assigner, barycentre, cap_vers, ecart_angulaire, espacement_minimal,
-    point_a_distance, repere_vers_carte, reseau_hexagonal,
-=======
-from engine.formations.geometrie import (
-    assigner, cap_vers, repere_vers_carte, reseau_hexagonal,
->>>>>>> 87d58885f75491b6ec5bbe14385357b20003076f
-)
+from ai.shared.analyse import SECTEURS, angle_secteur, bloqueurs, couverture, sur_la_carte, vers_angle
+from ai.shared.groupe import Groupe
+from engine.formations.geometrie import barycentre, cap_vers, ecart_angulaire
 from engine.units.cavalry_archer import Cavalry_Archer
-from engine.units.Elite_Cataphract import Elite_Cataphract
-from engine.units.legionary import Legionary
 from engine.units.trebuchet import Trebuchet
 
 
@@ -34,234 +33,177 @@ class Surena(General):
 
     nom = "Surena"
 
-    MARGE_TIR = 1.0               # l'archer se poste à cette distance en deçà de sa portée
-    DISTANCE_FUITE = 3.0          # un légionnaire à moins de 3 : l'archer décroche
-    RECUL = 8.0                   # de combien l'archer recule quand il décroche
-    RAYON_GARDE = 5.0             # rayon dans lequel on compte les gardes d'un trébuchet
-    PART_BRECHE = 60              # brèche = moins de 60 % de la garde moyenne par trébuchet
-    GROUPES_ARCHERS = 2           # nombre de groupes d'archers abordant la cible séparément
-    ARC_GROUPE = 60               # chaque groupe s'étale sur 60° autour de sa direction
-    ECART_GROUPES = 100           # écart angulaire voulu entre deux groupes
-    RAYON_DANGER = 6.0            # un légionnaire à moins de 6 d'un poste le rend dangereux
-    POIDS_TRAJET = 0.12           # prix d'une tuile de trajet, en "légionnaires de danger"
-    MARGE_BRECHE = 3              # il faut 3 gardes de moins pour changer de trébuchet visé
-    ANGLE_FLANC = 90              # poste d'attente à angle droit de l'axe château -> cible
-    DISTANCE_ATTENTE = 12.0       # les cataphractaires patientent à 12 de la CIBLE, sur le flanc
-    RAYON_ACTION = 20.0           # ... mais jamais à plus de 20 du château qu'ils défendent
-    RANGS_ATTENTE = 4             # bloc d'attente : 4 rangs en quinconce
-    JEU_ATTENTE = 0.5             # jeu ajouté à l'espacement minimal dans le bloc d'attente
-    PV_ABANDON = 0.30             # sous 30 % de PV on abandonne l'engagement
-    IMPATIENCE = 15.0             # secondes sans toucher un trébuchet avant de charger quand même
+    # archers
+    DISTANCE_TIR = 7.8            # où ils se postent autour du trébuchet visé (leur portée est 8)
+    DISTANCE_RECUL = 4.5          # ils reculent si un légionnaire est plus près que ça du groupe...
+    BOND = 7.0                    # ... de cette distance
+    DISTANCE_LEURRE = 5.0         # un légionnaire plus loin que ça des trébuchets s'est laissé attirer
+    LAISSE_TIR = 0.9              # un archer tire s'il est à moins de ça de sa place
+    GROUPE_MINIMUM = 3            # un groupe plus petit rejoint l'autre
 
-    ECHELLE_AGRESSIVITE = {
-        "PART_BRECHE":   (30, 90),        # combien de gardes on accepte pour charger
-        "DISTANCE_FUITE": (5.0, 1.0),     # à quelle distance l'archer décroche
-        "PV_ABANDON":    (0.50, 0.10),    # à quels PV le cataphractaire se retire
-        "RAYON_ACTION":  (14.0, 26.0),    # jusqu'où on ose s'éloigner du château
-    }
+    # cataphractaires
+    DISTANCE_ATTENTE = 11.0       # où ils attendent, autour des trébuchets
+    DISTANCE_SURE = 6.0           # ... et au moins à cette distance de tout légionnaire
+    PORTEE_CHARGE = 22.0          # on ne charge pas de plus loin
+    SEUIL_CHARGE = 3.0            # légionnaires acceptés sur la route
+    LARGEUR_BRECHE = 1.8          # la route doit être libre sur toute la largeur du coin (de chaque côté)
+    TOLERANCE = 2.0               # ... et combien de plus une fois lancés, avant de renoncer
+    PERTES_MAX = 0.5              # part des cataphractaires que l'on accepte de perdre dans une charge
+    CHOC = 1.2                    # le coin se disperse quand un Romain est à moins de ça
+    COIN_FORME = 0.7              # part du coin qui doit être en place avant de charger
+    DUREE_CHARGE = 30.0
+    PAUSE = 10.0                  # temps de repos après un repli
 
-    def __init__(self, agressivite=50, **reglages):
-        super().__init__(agressivite, **reglages)
-        self.cible = None
-        self.flanc = None
-        self.flanc_de = None
-        self.charge = False
-        self.pv_trebuchets = None     # total des PV des trébuchets à la décision précédente
-        self.dernier_degat = 0.0      # dernière fois qu'on leur a pris des PV
+    def _deployer(self, engine):
+        parthes = engine.get_alive_units("PARTHIAN")
+        archers = Groupe([u for u in parthes if isinstance(u, Cavalry_Archer)], "ligne", frein=0.95,
+                         espacement=1.0, rangs=2)
+        self.archers = list(archers.scinder((len(archers) + 1) // 2))
+        self.cibles = {}              # groupe d'archers -> ses cibles, de la plus à la moins importante
+        self.lances = Groupe([u for u in parthes if not isinstance(u, Cavalry_Archer)], "coin", frein=0.95,
+                             espacement=0.7)
+        self.proie = None             # le trébuchet que l'on charge
+        self.choc = False             # la charge a-t-elle touché les rangs romains ?
+        self.fin_pause = self.debut_charge = 0.0
+        self.effectif_charge = 0
+        self.phase = "attente"
 
-    def decide(self, engine):
-        t = engine.current_time
-        if t < self.prochaine_decision:
-            return
-        self.prochaine_decision = t + self.PERIODE
-
+    def _planifier(self, engine, t):
         romains = engine.get_alive_units("ROMAN")
         trebuchets = [u for u in romains if isinstance(u, Trebuchet)]
-        legionnaires = [u for u in romains if isinstance(u, Legionary)]
+        legionnaires = [u for u in romains if not isinstance(u, Trebuchet)]
         if not trebuchets:
-            return                                  # objectif atteint : plus rien à faire
-
-        parthes = engine.get_alive_units("PARTHIAN")
-        archers = [u for u in parthes if isinstance(u, Cavalry_Archer)]
-        cataphractaires = [u for u in parthes if isinstance(u, Elite_Cataphract)]
-
-        cible = self._trebuchet_le_moins_garde(trebuchets, legionnaires)
-        self._gerer_archers(archers, cible, romains, legionnaires)
-        self._gerer_cataphractaires(cataphractaires, cible, trebuchets, legionnaires,
-                                    romains, engine.castle, self._impatient(trebuchets, t))
-
-    def _impatient(self, trebuchets, t):
-        """Vrai si on n'a pas entamé un trébuchet depuis trop longtemps.
-
-        Attendre une brèche qui ne vient pas, c'est le match nul : le moteur
-        arrête la partie après 60 s sans dégâts. Quand les Romains ne lâchent
-        pas leurs trébuchets, la charge coûteuse reste le seul coup jouable.
-        """
-        pv = sum(u.HP for u in trebuchets)
-        if self.pv_trebuchets is None or pv < self.pv_trebuchets:
-            self.dernier_degat = t
-        self.pv_trebuchets = pv
-        return t - self.dernier_degat >= self.IMPATIENCE
-
-    def _gardes(self, trebuchet, legionnaires):
-        return sum(1 for l in legionnaires if l.distance(trebuchet) <= self.RAYON_GARDE)
-
-    def _trebuchet_le_moins_garde(self, trebuchets, legionnaires):
-        meilleur = min(trebuchets, key=lambda t: self._gardes(t, legionnaires))
-        if (self.cible in trebuchets
-                and self._gardes(self.cible, legionnaires)
-                <= self._gardes(meilleur, legionnaires) + self.MARGE_BRECHE):
-            return self.cible
-        self.cible = meilleur
-        return meilleur
-
-    def _flanc_choisi(self, cible, chateau, legionnaires):
-        if self.flanc is None or self.flanc_de is not cible:
-            axe = cap_vers((chateau.x, chateau.y), (cible.x, cible.y))
-            gros = barycentre(legionnaires) or (chateau.x, chateau.y)
-            self.flanc = max((-1, 1), key=lambda signe: math.dist(
-                self._centre_attente(cible, axe, signe, chateau), gros))
-            self.flanc_de = cible
-        return self.flanc
-
-    def _centre_attente(self, cible, axe, signe, chateau):
-        cap = axe + signe * math.radians(self.ANGLE_FLANC)
-        point = repere_vers_carte([(self.DISTANCE_ATTENTE, 0.0)], (cible.x, cible.y), cap)[0]
-        depart = (chateau.x, chateau.y)
-        return (point if math.dist(point, depart) <= self.RAYON_ACTION
-                else point_a_distance(depart, self.RAYON_ACTION, point))
-
-    def _groupes_archers(self, archers, cible):
-        """Découpe les archers en blocs contigus vus depuis la cible.
-
-        Un bloc concentre son tir et reste assez dense pour ne pas se faire
-        cueillir archer par archer ; plusieurs blocs à des angles éloignés
-        obligent les Romains à choisir entre couvrir les trébuchets et rester
-        groupés (section 75). Le découpage par angle évite que deux archers
-        voisins partent dans des groupes opposés et se croisent en route.
-        """
-        ordonnes = sorted(archers, key=lambda a: cap_vers((cible.x, cible.y), (a.x, a.y)))
-        taille = math.ceil(len(ordonnes) / min(self.GROUPES_ARCHERS, len(ordonnes)))
-        return [ordonnes[i:i + taille] for i in range(0, len(ordonnes), taille)]
-
-    def _direction_approche(self, groupe, cible, legionnaires, deja_prises):
-        """Sous quel angle ce groupe aborde la cible.
-
-        On essaie 24 directions (un pas de 15°) et on garde la moins chère : le
-        danger est la proximité des légionnaires au poste de tir, le trajet se
-        paie aussi, et on écarte les directions déjà prises par un autre groupe
-        — c'est tout l'intérêt d'en avoir plusieurs. Si tout est trop près de ce
-        qui est pris (peu d'angles libres), on refait le tour sans la contrainte.
-        """
-        distance = min(a.range for a in groupe) - self.MARGE_TIR
-        centre = barycentre(groupe)
-        ecart = math.radians(self.ECART_GROUPES)
-        for contrainte in (True, False):
-            meilleure, cout_min = None, math.inf
-            for k in range(24):
-                cap = k * math.pi / 12 - math.pi
-                if contrainte and any(ecart_angulaire(cap, p) < ecart for p in deja_prises):
-                    continue
-                poste = repere_vers_carte([(distance, 0.0)], (cible.x, cible.y), cap)[0]
-                cout = (sum(max(0.0, self.RAYON_DANGER - math.dist((l.x, l.y), poste))
-                            for l in legionnaires)
-                        + math.dist(centre, poste) * self.POIDS_TRAJET)
-                if cout < cout_min:
-                    meilleure, cout_min = cap, cout
-            if meilleure is not None:
-                return meilleure
-        return cap_vers((cible.x, cible.y), centre)
-
-    def _postes_tir(self, groupe, cible, cap):
-        """Le groupe s'étale sur son arc autour de la cible, juste à sa portée."""
-        arc = math.radians(self.ARC_GROUPE)
-        n = len(groupe)
-        pas = arc / n if n > 1 else 0.0
-        distance = min(a.range for a in groupe) - self.MARGE_TIR
-        return [(x, y, "tous") for i in range(n)
-                for x, y in repere_vers_carte([(distance, 0.0)], (cible.x, cible.y),
-                                              cap - arc / 2 + i * pas)]
-
-    def _gerer_archers(self, archers, cible, romains, legionnaires):
-        if not archers:
             return
+        self._regrouper_archers(t)
+        directions = []               # celles déjà prises par un groupe
+        for numero, groupe in enumerate(self.archers, 1):
+            self._harceler(engine, t, f"archers {numero}", groupe, trebuchets, legionnaires, directions)
+        self.lances.retirer_morts()
+        if self.lances.unites:
+            self._mener_lances(engine, t, trebuchets, legionnaires)
 
-        prises = []
-        for groupe in self._groupes_archers(archers, cible):
-            cap = self._direction_approche(groupe, cible, legionnaires, prises)
-            prises.append(cap)
-            self._poster_groupe(groupe, cible, cap, romains, legionnaires)
+    # ---- archers ---------------------------------------------------------------
 
-    def _poster_groupe(self, groupe, cible, cap, romains, legionnaires):
-        for archer, poste in assigner(groupe, self._postes_tir(groupe, cible, cap)):
-            # On tire en priorité sur le trébuchet s'il est à portée, sinon sur le plus proche.
-            # (Mesuré : filtrer les légionnaires en mur de boucliers ne sert à rien,
-            # seules 2 % des visées portent sur un légionnaire protégé.)
-            archer.target = cible if archer.is_in_range(cible) else min(romains, key=archer.distance)
+    def _regrouper_archers(self, t):
+        for groupe in self.archers:
+            groupe.retirer_morts()
+        self.archers = [g for g in self.archers if g.unites]
+        if len(self.archers) == 2 and min(map(len, self.archers)) < self.GROUPE_MINIMUM:
+            self.archers[0].fusionner(self.archers.pop())
+            self._noter(t, "archers", "pertes : les deux groupes fusionnent")
 
-            genant = min(legionnaires, key=archer.distance) if legionnaires else None
-            if genant is not None and archer.distance(genant) < self.DISTANCE_FUITE:
-                # Décrochage : on s'éloigne du légionnaire en ligne droite.
-                archer.destination = self._fuir(archer, genant, self.RECUL)
-            elif archer.is_in_range(cible) or archer.distance_to_coords(*poste) <= 1.0:
-                # Le TRÉBUCHET est à portée (ou on est au poste) : halte et tir. Marcher
-                # un pas de plus ne gagne rien et coûte le tir (section 73 du sujet).
-                # On ne s'arrête que pour l'objectif : un légionnaire de rencontre ne
-                # vaut pas qu'on cesse d'avancer (mesuré contre BRAINDEAD : 2x plus lent).
-                archer.destination = None
-            else:
-                archer.destination = poste
+    def _harceler(self, engine, t, sujet, groupe, trebuchets, legionnaires, directions):
+        ici = groupe.position()
+        centre = barycentre(trebuchets)
+        cible = min(trebuchets, key=lambda c: 2 * sum(l.distance(c) < 3.0 for l in legionnaires)
+                    + c.hp / 50 + c.distance_to_coords(*ici) / 10)
+        direction, poste = self._cote_le_moins_garde(engine, ici, cible, legionnaires, directions)
+        directions.append(direction)
 
-    def _fuir(self, unite, menace, distance):
-        """Le point à `distance` droit derrière soi, en s'éloignant de la menace."""
-        cap = cap_vers((menace.x, menace.y), (unite.x, unite.y))
-        return repere_vers_carte([(distance, 0.0)], (unite.x, unite.y), cap)[0]
+        proche = min(legionnaires, key=lambda l: l.distance_to_coords(*ici), default=None)
+        distance = proche.distance_to_coords(*ici) if proche else math.inf
+        if distance < self.DISTANCE_RECUL:
+            menace = (proche.x, proche.y)
+            groupe.avancer_vers(sur_la_carte(vers_angle(ici, cap_vers(menace, ici), self.BOND), engine))
+            groupe.cap = cap_vers(ici, menace)
+            loin = proche.distance_to_coords(*centre)
+            self._noter(t, sujet, f"leurre : attire les légionnaires à {loin:.0f} tuiles des trébuchets"
+                        if loin > self.DISTANCE_LEURRE else f"recule : légionnaires à {distance:.0f} tuiles")
+        else:
+            groupe.avancer_vers(poste)
+            groupe.cap = direction + math.pi
+            self._noter(t, sujet, f"harcèle le trébuchet {self.numero(engine, cible)} par le côté le moins gardé")
 
-    def _gerer_cataphractaires(self, cataphractaires, cible, trebuchets, legionnaires,
-                               romains, chateau, impatient):
-        if not cataphractaires:
+        par_distance = sorted(legionnaires, key=lambda l: l.distance_to_coords(*ici))
+        self.cibles[groupe] = ([cible] + [c for c in trebuchets if c is not cible]
+                               + sorted(par_distance, key=lambda l: l.shield_wall))
+
+    def _cote_le_moins_garde(self, engine, ici, cible, legionnaires, directions):
+        def cout(essai):
+            angle, poste = essai
+            return (sum(max(0.0, 6.0 - l.distance_to_coords(*poste)) for l in legionnaires)
+                    + sum(2.5 for prise in directions if ecart_angulaire(prise, angle) < math.pi / 3)
+                    + 0.12 * math.dist(ici, poste))
+        angles = [k * math.pi / 12 for k in range(24)]
+        return min(((a, sur_la_carte(vers_angle((cible.x, cible.y), a, self.DISTANCE_TIR), engine))
+                    for a in angles), key=cout)
+
+    @staticmethod
+    def numero(engine, trebuchet):
+        return [u for u in engine.romans if isinstance(u, Trebuchet)].index(trebuchet) + 1
+
+    # ---- cataphractaires -------------------------------------------------------
+
+    def _mener_lances(self, engine, t, trebuchets, legionnaires):
+        ici, nombre = self.lances.position(), len(self.lances)
+        urgence = 1.0 - engine.castle.hp / engine.castle.max_hp
+        barrage = lambda c: bloqueurs(ici, (c.x, c.y), legionnaires, self.LARGEUR_BRECHE)
+        cible = min(trebuchets, key=lambda c: (barrage(c), c.distance_to_coords(*ici)))
+        seuil = self.SEUIL_CHARGE
+
+        if self.phase == "charge":
+            if not self.proie.is_alive():
+                self.proie = cible
+            pertes = self.effectif_charge - nombre
+            trop_cher = (pertes >= max(2, self.PERTES_MAX * self.effectif_charge)
+                         and self.proie.hp > 0.35 * self.proie.max_hp and urgence < 0.5)
+            refermee = barrage(self.proie) > seuil + self.TOLERANCE
+            if not trop_cher and not refermee and t - self.debut_charge < self.DUREE_CHARGE:
+                self._noter(t, "cataphractaires", f"charge sur le trébuchet {self.numero(engine, self.proie)}")
+                return
+            self.phase, self.fin_pause = "repli", t + (self.PAUSE if self.choc else 0.0)
+            raison = "la brèche s'est refermée" if refermee else "charge abandonnée"
+            self._noter(t, "cataphractaires", f"{raison}, {pertes} pertes : on se replie")
+        elif t >= self.fin_pause:
+            self.phase = "attente"
+            if self.lances.part_en_place(0.7) >= self.COIN_FORME and barrage(cible) <= seuil and cible.distance_to_coords(*ici) < self.PORTEE_CHARGE:
+                self.phase, self.proie, self.choc = "charge", cible, False
+                self.debut_charge, self.effectif_charge = t, nombre
+                self._noter(t, "cataphractaires", f"trou repéré : {barrage(cible)} légionnaires sur la route du "
+                            f"trébuchet {self.numero(engine, cible)} (seuil {seuil:.0f}). Charge !")
+                return
+        self._attendre(engine, t, ici, trebuchets, legionnaires)
+
+    def _attendre(self, engine, t, ici, trebuchets, legionnaires):
+        """Face au secteur le moins couvert, assez loin pour ne pas être pris à partie."""
+        centre, chateau = barycentre(trebuchets), (engine.castle.x, engine.castle.y)
+        gardes = couverture(centre, legionnaires)
+        k = min(range(SECTEURS), key=lambda k: gardes[k]
+                + 1.5 * ecart_angulaire(angle_secteur(k), cap_vers(centre, ici)))
+        distance = self.DISTANCE_ATTENTE
+        poste = vers_angle(centre, angle_secteur(k), distance)
+        while distance < 25 and (math.dist(poste, chateau) < 6.0 or any(
+                l.distance_to_coords(*poste) < self.DISTANCE_SURE for l in legionnaires)):
+            distance += 0.6
+            poste = vers_angle(centre, angle_secteur(k), distance)
+        self.lances.avancer_vers(sur_la_carte(poste, engine))
+        self.lances.cap = angle_secteur(k) + math.pi
+        verbe = "repli" if self.phase == "repli" else "attente"
+        self._noter(t, "cataphractaires", f"{verbe} face au secteur le moins couvert ({gardes[k]} légionnaires)")
+
+    # ---- à chaque pas ----------------------------------------------------------
+
+    def _executer(self, engine, t, dt):
+        romains = engine.get_alive_units("ROMAN")
+        for groupe in self.archers:
+            groupe.update(dt)
+            groupe.tirer(t, self.cibles.get(groupe, []), self.LAISSE_TIR)
+        if self.phase != "charge":
+            self.lances.update(dt)
+            self.lances.combattre(romains, laisse=1.0)
+        elif self.proie.is_alive():
+            self._charger(romains, dt)
+
+    def _charger(self, romains, dt):
+        """En coin jusqu'au choc, puis tout le monde sur la proie ; bloqué en route, on frappe devant soi."""
+        self.lances.retirer_morts()
+        self.choc = self.choc or any(u.distance(r) < self.CHOC for u in self.lances.unites for r in romains)
+        if not self.choc:
+            self.lances.avancer_vers((self.proie.x, self.proie.y))
+            self.lances.update(dt)
             return
-
-        gardes = self._gardes(cible, legionnaires)
-        seuil = len(legionnaires) / len(trebuchets) * self.PART_BRECHE / 100
-        # Une fois lancé on tolère plus : interrompre une charge à mi-chemin,
-        # c'est encaisser le trajet sans jamais frapper. (Mesuré : décider de la
-        # charge sur les légionnaires EN TRAVERS de la route plutôt que sur les
-        # gardes autour du trébuchet la rend passive, elle ne perce plus du tout.)
-        self.charge = (impatient or cible.is_unpacked()
-                       or gardes < seuil * (1.5 if self.charge else 1.0))
-        postes = self._postes_attente(cataphractaires, cible, chateau, legionnaires)
-
-        for cata, poste in assigner(cataphractaires, [(x, y, "tous") for x, y in postes]):
-            # Mauvais engagement : un cataphractaire trop amoché se retire.
-            if cata.HP < self.PV_ABANDON * cata.max_hp:
-                cata.destination = poste
-                cata.target = None
-                continue
-
-            if self.charge:
-                # On frappe le trébuchet, ou ce qui bloque le passage juste devant.
-                bloqueur = min(romains, key=cata.distance)
-                cata.target = cible if cata.distance(cible) <= cata.distance(bloqueur) + 1.0 else bloqueur
-                # Au contact on s'arrête.
-                cata.destination = (None if cata.is_in_contact(cata.target, tolerance=0.1)
-                                    else (cible.x, cible.y))
-            else:
-                cata.destination = poste
-                cata.target = None                  # on ne se laisse pas attirer au corps à corps
-
-        self._noter(f"{'charge' if self.charge else 'attente'}"
-                    f"{' par impatience' if impatient else ''} : trebuchet garde par "
-                    f"{gardes} (seuil {seuil:.0f})")
-
-    def _postes_attente(self, cataphractaires, cible, chateau, legionnaires):
-        axe = cap_vers((chateau.x, chateau.y), (cible.x, cible.y))
-        centre = self._centre_attente(cible, axe,
-                                     self._flanc_choisi(cible, chateau, legionnaires), chateau)
-
-        # Le bloc reste tourné vers sa cible : c'est par là qu'il chargera.
-        cap = cap_vers(centre, (cible.x, cible.y))
-        colonnes = math.ceil(len(cataphractaires) / self.RANGS_ATTENTE)
-        espacement = espacement_minimal(cataphractaires) + self.JEU_ATTENTE
-        bloc = reseau_hexagonal(self.RANGS_ATTENTE, colonnes, espacement)
-        return repere_vers_carte(bloc, centre, cap)
+        for unite in self.lances.unites:
+            au_contact = unite.is_in_contact(self.proie, tolerance=0.1)
+            unite.target = self.proie if au_contact else min(romains, key=unite.distance)
+            unite.destination = None if au_contact else (self.proie.x, self.proie.y)
+        self.lances.centre = self.lances.position() or self.lances.centre
