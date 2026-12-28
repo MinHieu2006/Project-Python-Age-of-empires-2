@@ -2,7 +2,7 @@
 
 Les Parthes n'ont pas à tuer soixante légionnaires : il suffit de détruire les trébuchets.
 
-ARCHERS, deux groupes en ligne lâche
+ARCHERS, deux groupes en ligne
 - chacun choisit le trébuchet le moins gardé et s'en approche par le côté où il y a le
   moins de légionnaires, l'autre groupe prenant une autre direction ;
 - il tire à la limite de sa portée : les trébuchets d'abord, puis les légionnaires qui

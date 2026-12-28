@@ -17,7 +17,7 @@ from engine.formations.geometrie import assigner, barycentre, cap_vers, ecart_an
 
 class Groupe(Formation):
 
-    VIREMENT = 0.6                # rad : en dessous, un changement de cap ne redistribue pas les places
+    VIREMENT = 0.6                # un changement de cap ne redistribue pas les places
 
     JEU = 2.2                     # on se range d'abord au large (espacement x JEU)...
     SERRAGE = 0.5                 # ... puis on se resserre, de ce facteur par seconde
@@ -81,8 +81,8 @@ class Groupe(Formation):
             unite.destination = point
 
     def _doit_se_ranger(self, cle):
-        """Seul un grand changement (naissance, demi-tour, autre disposition) oblige
-        à rouvrir les rangs ; pour un mort, les voisins comblent le trou."""
+        """Seul un grand changement oblige à rouvrir les rangs ;
+        pour un mort, les voisins comblent le trou."""
         return self._en_rangs() and (self._cle is None or self._cle[1] != cle[1]
                                      or ecart_angulaire(self.cap, self._cap_places) > self.VIREMENT)
 

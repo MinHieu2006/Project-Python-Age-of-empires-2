@@ -1,10 +1,5 @@
 """Ce que Crassus et Surena ont en commun : réglages, rythme et journal.
-
-Un général dit QUOI faire à des groupes (`ai/shared/groupe.py`), jamais où placer
-chaque unité. Il réfléchit deux fois par seconde (`_planifier`) et ses groupes
-sont mis à jour à chaque pas du moteur (`_executer`).
 """
-
 
 class General:
 
@@ -21,7 +16,7 @@ class General:
             setattr(self, nom, valeur)
 
         self.phase = None
-        self.journal = []             # (temps, décision), lu par tests/visu_IA.py
+        self.journal = []             # (temps, décision)
         self.prochaine_decision = 0.0
         self._derniers_ordres = {}
         self._temps = None
