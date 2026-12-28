@@ -29,7 +29,7 @@ class GameEngine:
         self.time_limit = time_limit   # max battle duration in seconds
         self.tick_count = 0
         self.last_damage_time = 0.0  # Track the last time damage was dealt
-        self.no_damage_timeout = 60.0 # Time in seconds to declare a draw if no damage is dealt
+        self.no_damage_timeout = 120.0 # Seconds without damage before a draw: the march from the corner alone takes over 60 s
 
         # Entities in the game
         self.romans = []
@@ -38,15 +38,16 @@ class GameEngine:
         self.shots_this_tick = []
         # Positioning and randomization
         self.rng = None  # Random number generator, initialized in setup_scenario()
+        # As seen on the isometric screen: W, N, E and S are the corners of the map
         self.START_DIRECTIONS = {
-            "W": (-1.0, 0.0),
-            "E": (1.0, 0.0),
-            "N": (0.0, -1.0),
-            "S": (0.0, 1.0),
-            "NW": (-1.0, -1.0),
-            "NE": (1.0, -1.0),
-            "SW": (-1.0, 1.0),
-            "SE": (1.0, 1.0),
+            "W": (-1.0, 1.0),
+            "E": (1.0, -1.0),
+            "N": (-1.0, -1.0),
+            "S": (1.0, 1.0),
+            "NW": (-1.0, 0.0),
+            "NE": (0.0, -1.0),
+            "SW": (0.0, 1.0),
+            "SE": (1.0, 0.0),
         }
         self.romans_start_position = "W"  # Possible values: W, E, N, S, NW, NE, SW, SE
         self.seed = None  # Optional seed for random number generation
@@ -98,14 +99,16 @@ class GameEngine:
             y = max(radius, min(y, self.map_height - radius))
             return x, y
 
-        # Scale distances safely if map_size changes
-        half_min = min(self.map_width, self.map_height) / 2.0
-        roman_dist = min(42.0, half_min - 12.0)
+        # The Romans start as close to the map corner (or edge) as their block fits without clamping
+        cols = 10
+        depth = max(1, math.ceil(n_legionaries / cols)) * 0.6 + 3.0
+        half_width = max(2.7, n_trebuchets - 1.0)
+        to_edge = min(half / abs(u) for half, u in ((cx, ux), (cy, uy)) if u)
+        roman_dist = to_edge - depth - half_width - 1.0
         parthian_dist = min(15.0, max(8.0, roman_dist * 0.35))
 
         # Spawn Roman Legionaries (0.6 spacing > 0.42 so they do not start in Shield Wall)
         self.romans = []
-        cols = 10
         for i in range(n_legionaries):
             col = i % cols
             row = i // cols
@@ -114,7 +117,7 @@ class GameEngine:
             self.romans.append(Legionary(x, y, team="ROMAN"))
 
         # Spawn Roman Trebuchets behind Legionaries with shared deterministic RNG
-        treb_dist = roman_dist + max(1, math.ceil(n_legionaries / cols)) * 0.6 + 3.0
+        treb_dist = roman_dist + depth
         for i in range(n_trebuchets):
             lateral = (i - (n_trebuchets - 1) / 2.0) * 2.0
             x, y = spawn_pos(treb_dist, lateral, 0.50)
