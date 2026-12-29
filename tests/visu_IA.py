@@ -3,9 +3,6 @@
 py -m tests.visu_IA                        (IA choisies plus bas)
 py -m tests.visu_IA Surena BEDLAMRomain    (IA parthe, puis IA romaine)
 py -m tests.visu_IA aucun BEDLAMRomain     ("aucun" = pas d'IA pour ce camp)
-
-Une IA = un fichier ai/parthian/NOM.py (ou ai/roman/NOM.py)
-avec une classe NOM qui a une méthode decide(self, engine).
 """
 import os
 import sys
@@ -29,38 +26,40 @@ derniere_trace = [-10.0]
 stats = {"tirs": 0, "touches": 0, "degats": 0}
 
 def texte_journal(general):
+    """Dernière décision du général, à afficher."""
     if general is None:
         return "pas d'IA"
     journal = getattr(general, "journal", [])
     if not journal:
         return "(vide)"
     ligne = journal[-1]
-    if isinstance(ligne, tuple):          # certains journaux notent (temps, texte)
+    if isinstance(ligne, tuple):          # ligne de la forme (temps, texte)
         return f"{ligne[0]} s : {ligne[1]}"
     return str(ligne)
 
 
 def lancer(nom_parthe=IA_PARTHE, nom_romain=IA_ROMAINE):
-    """La même bataille que le tournoi : départ un peu décalé, donc différente à chaque lancement."""
+    """Lance une bataille affichée à l'écran."""
     parthe, romain = (None if nom == "aucun" else nom for nom in (nom_parthe, nom_romain))
     Carrhae(romain, parthe)
 
 
 def afficher(engine, parthe, romain, avancer, vitesse=1.0):
-    """Montre la bataille ; `avancer()` la fait progresser d'un pas."""
+    """Affiche la bataille dans la fenêtre."""
     nom_parthe, nom_romain = (type(g).__name__ if g else "aucun" for g in (parthe, romain))
     unites = engine.romans + engine.parthians   # main_map dessine cette liste
     en_retard = [0.0]                           # temps réel pas encore simulé
     police = [] 
-    chateau = engine.castle                     # créée une seule fois, à la 1re image
+    chateau = engine.castle
 
     def mise_a_jour(dt):
+        """Fait avancer la bataille à chaque image."""
         en_retard[0] += dt * vitesse
         while en_retard[0] >= PAS and engine.state == "RUNNING":
             avancer()
             en_retard[0] -= PAS
 
-         # affichages des infos des trebuchets dans la console
+         # infos des trébuchets dans la console
             for s in getattr(engine, "shots_this_tick", []):
                 stats["tirs"] += 1
                 stats["touches"] += int(s.hit)
@@ -83,10 +82,11 @@ def afficher(engine, parthe, romain, avancer, vitesse=1.0):
                 else:
                     print(f"t={engine.current_time:6.1f} aucun trébuchet vivant")
         
-        # On retire les morts de la liste ([:] = on modifie la MÊME liste que main_map)
+        # retirer les morts ([:] garde la même liste)
         unites[:] = [u for u in unites if u.is_alive()]
 
     def dessiner(screen, camera_x, camera_y, zoom):
+        """Écrit les informations en haut de l'écran."""
         lignes = [
             f"Temps : {engine.current_time:.1f} s   État : {engine.state}",
             f"Parthes ({nom_parthe}) : {len(engine.get_alive_units('PARTHIAN'))} vivants   "
@@ -95,6 +95,7 @@ def afficher(engine, parthe, romain, avancer, vitesse=1.0):
             f"Journal romain : {texte_journal(romain)}"[:90],
             f"PV chateau : {chateau.HP}"
         ]
+        # police créée une seule fois
         if not police:
             police.append(pygame.font.SysFont(None, 24))
         for i, ligne in enumerate(lignes):

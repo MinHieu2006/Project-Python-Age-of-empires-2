@@ -1,11 +1,9 @@
 """Un groupe d'unités prêt pour la bataille.
 
-`Formation` sait se ranger et se déplacer. `Groupe` ajoute ce dont un général a
-besoin en plein combat, sans rien changer à `Formation` ni au moteur :
-
-- chaque unité garde sa place tant que rien n'oblige à la changer ;
-- le mur de boucliers tient en marche ;
-- les unités peuvent quitter leur poste pour frapper, puis le reprennent.
+Il ajoute à `Formation` :
+- des places fixes pour chaque unité ;
+- un mur de boucliers qui tient en marche ;
+- le combat au corps à corps et le tir.
 """
 
 import math
@@ -16,97 +14,102 @@ from engine.formations.geometrie import assigner, barycentre, cap_vers, ecart_an
 
 
 class Groupe(Formation):
+    """Une Formation qui sait aussi se battre."""
 
-    VIREMENT = 0.6                # un changement de cap ne redistribue pas les places
+    VIREMENT = 0.6                # virage (rad) à partir duquel on se replace
 
-    JEU = 2.2                     # on se range d'abord au large (espacement x JEU)...
-    SERRAGE = 0.5                 # ... puis on se resserre, de ce facteur par seconde
-    PATIENCE = 12.0               # au bout de ce temps on se resserre même sans les retardataires
+    JEU = 2.2                     # on se range d'abord en rangs espacés
+    SERRAGE = 0.5                 # vitesse à laquelle on se resserre
+    PATIENCE = 12.0               # attente maximum des retardataires, en secondes
 
     def __init__(self, unites, disposition="ligne", frein=0.9, **options):
         super().__init__(unites, disposition, **options)
-        self.frein = frein        # part de la vitesse des unités à laquelle avance le centre
-        self._places = {}         # id(unité) -> numéro d'emplacement
-        self._cle = None
-        self._cap_places = None
-        self._jeu = 1.0
-        self._attente = 0.0       # secondes passées au large
+        self.frein = frein        # vitesse du groupe par rapport aux unités
+        self._places = {}         # unité -> numéro de sa place
+        self._cle = None          # état du groupe au dernier placement
+        self._cap_places = None   # direction au dernier placement
+        self._jeu = 1.0           # 1 = rangs serrés
+        self._attente = 0.0       # secondes passées en rangs espacés
 
     def __len__(self):
         return len(self.unites)
 
     def vitesse_groupe(self):
-        """Le centre ralentit quand les unités sont loin de leur place : il attend les retardataires."""
+        """Ralentit pour attendre les retardataires."""
         return super().vitesse_groupe() * self.frein * min(1.0, max(0.15, 1.4 - 0.4 * self.desordre()))
 
     def desordre(self):
-        """Distance moyenne, en tuiles, entre les unités et leur place."""
+        """Distance moyenne entre les unités et leur place."""
         return (sum(u.distance_to_coords(*p) for u, p in self._affectation) / len(self._affectation)
                 if self._affectation else 0.0)
 
     def position(self):
-        """Là où sont vraiment les unités (`centre` est là où elles devraient être)."""
+        """Position réelle du groupe."""
         return barycentre(self.unites)
 
     def espacement_effectif(self):
+        """Espace entre deux unités."""
         return super().espacement_effectif() * self._jeu
 
     def update(self, dt):
+        """Avance le groupe et donne sa place à chacun."""
         self.retirer_morts()
         if not self.unites:
             self._affectation = []
             return
+        # rangs ouverts : on se resserre peu à peu
         if self._jeu > 1.0:
             self._attente += dt
             if self.part_en_place(0.3) >= 0.9 or self._attente > self.PATIENCE:
                 self._jeu = max(1.0, self._jeu - self.SERRAGE * dt)
-        if self._jeu == 1.0:      # on ne part pas tant que les rangs ne sont pas faits
+        if self._jeu == 1.0:      # on avance une fois les rangs serrés
             self._avancer_centre(dt)
         self.phase += self.rotation * dt
+        # calculer les places de la formation
         options = self._options_pour_disposition()
         if self.disposition == "ecran":
             self.cap = cap_vers(options["protege"], options["menace"])
         emplacements = DISPOSITIONS[self.disposition](
             len(self.unites), self.centre, self.cap, self.espacement_effectif(),
             **options)
+        # refaire les places seulement si quelque chose change
         cle = (tuple(map(id, self.unites)), self.disposition, self.facteur_ecart)
         if (cle != self._cle or ecart_angulaire(self.cap, self._cap_places) > self.VIREMENT):
             if self._doit_se_ranger(cle):
                 self._jeu, self._attente = self.JEU, 0.0
             self._cle, self._cap_places = cle, self.cap
             self._places = self._distribuer(emplacements)
+        # envoyer chaque unité à sa place
         self._affectation = [(u, emplacements[self._places[id(u)]][:2])
                              for u in self.unites if id(u) in self._places]
         for unite, point in self._affectation:
             unite.destination = point
 
     def _doit_se_ranger(self, cle):
-        """Seul un grand changement oblige à rouvrir les rangs ;
-        pour un mort, les voisins comblent le trou."""
+        """Vrai si la formation ou la direction change beaucoup."""
         return self._en_rangs() and (self._cle is None or self._cle[1] != cle[1]
                                      or ecart_angulaire(self.cap, self._cap_places) > self.VIREMENT)
 
     def _en_rangs(self):
-        """Rangs au coude à coude. Un groupe espacé n'a ni mur à garder ni rangs à rouvrir."""
+        """Vrai si les unités sont au coude à coude."""
         return (self.espacement_demande is None and self.facteur_ecart == 1.0 and self.role_de is None
                 and self.disposition in ("ligne", "bloc", "colonne", "ecran"))
 
     def _distribuer(self, emplacements):
-        """Le moteur déplace les unités dans l'ordre de sa liste : si celle de
-        derrière bouge la première, elle bute sur celle de devant et le mur de
-        boucliers s'ouvre. On donne donc les premiers rangs aux premières unités
-        de la liste, et dans un rang chacun prend la place la plus proche."""
+        """Donne à chaque unité la place la plus proche."""
         numeros = {}
         for j, (x, y, _) in enumerate(emplacements):
             numeros.setdefault((x, y), j)
         if not self._en_rangs():
             return {id(u): numeros[p] for u, p in assigner(self.unites, emplacements, self.role_de)}
 
+        # regrouper les places par rang
         cx, cy = math.cos(self.cap), math.sin(self.cap)
         rangs = {}
         for e in emplacements:
             rangs.setdefault(round(e[0] * cx + e[1] * cy, 2), []).append(e)
         places, debut = {}, 0
+        # remplir les rangs de l'avant vers l'arrière
         for avance in sorted(rangs, reverse=True):
             rang = rangs[avance]
             for u, p in assigner(self.unites[debut:debut + len(rang)], rang):
@@ -115,6 +118,7 @@ class Groupe(Formation):
         return places
 
     def _copie_avec(self, unites):
+        """Même groupe, avec d'autres unités."""
         copie = Groupe(unites, self.disposition, frein=self.frein, centre=barycentre(unites),
                        cap=self.cap, espacement=self.espacement_demande, role_de=self.role_de,
                        **self.options)
@@ -124,22 +128,20 @@ class Groupe(Formation):
         return copie
 
     def part_en_place(self, tolerance=0.5):
-        """Part des unités à leur poste, de 0 à 1. Plus sûr que `est_formee`, qu'une
-        seule unité coincée derrière les autres empêche de devenir vraie."""
+        """Part des unités en place, de 0 à 1."""
         if not self._affectation:
             return 0.0
         return (sum(u.distance_to_coords(*p) <= tolerance for u, p in self._affectation)
                 / len(self._affectation))
 
     def combattre(self, ennemis, laisse, ordres={}):
-        """À appeler après `update` : l'unité ne s'occupe que de la cible donnée par `ordres`,
-        ou d'un ennemi à moins de `laisse` de son poste. Sinon elle rejoint ce poste, même
-        si un ennemi la touche : c'est ce qui permet de décrocher d'une mêlée."""
+        """Attaque les ennemis proches, sinon reste en formation."""
         for unite, poste in self._affectation:
             proche = min(ennemis, key=unite.distance, default=None)
             if proche is None:
                 continue
             unite.target = proche
+            # l'ordre du général passe avant l'ennemi proche
             cible = ordres.get(unite)
             if cible is None or not cible.is_alive():
                 cible = proche
@@ -151,9 +153,7 @@ class Groupe(Formation):
                 unite.target, unite.destination = cible, (cible.x, cible.y)
 
     def tirer(self, t, cibles, laisse):
-        """Pour des archers, après `update` : `cibles` va de la plus à la moins importante.
-        On ne tire qu'à l'arrêt, donc seulement à moins de `laisse` de son poste : un
-        archer dont le groupe s'en va s'en va aussi."""
+        """Tire sur la première cible à portée."""
         for unite, poste in self._affectation:
             unite.target = next((c for c in cibles if c.is_alive() and unite.is_in_range(c)), None)
             if unite.target and unite.can_attack(t) and unite.distance_to_coords(*poste) <= laisse:
